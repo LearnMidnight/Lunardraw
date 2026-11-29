@@ -18,7 +18,8 @@ const LUNASPIN_SCHEME             = 'lunaspin:v1';
 const LUNASPIN_TAG                = 'lunaspin|v1';
 const LUNASPIN_CERTIFICATE_FORMAT = 'lunaspin-certificate/1';
 const LUNASPIN_MIN_ENTRIES        = 2;
-const LUNASPIN_MAX_ENTRIES        = 10000;
+const LUNASPIN_MAX_ENTRIES        = 1000000;
+const LUNASPIN_MAX_ORDERED        = 10000; // shuffle and teams put the whole list in order
 const LUNASPIN_MAX_NAME           = 80;
 const LUNASPIN_MAX_TITLE          = 120;
 const LUNASPIN_MAX_WINNERS        = 100;
@@ -197,6 +198,9 @@ function lunaspin_lock_spin( array $spin ): array {
 	if ( 'teams' === $r['mode'] && $r['teams'] > count( $names ) ) {
 		throw new LunaSpin_Error( 'bad_teams', 'more teams than entries' );
 	}
+	if ( ( 'shuffle' === $r['mode'] || 'teams' === $r['mode'] ) && count( $names ) > LUNASPIN_MAX_ORDERED ) {
+		throw new LunaSpin_Error( 'too_many', 'shuffle and teams take at most ' . number_format( LUNASPIN_MAX_ORDERED ) . ' entries' );
+	}
 	$items = lunaspin_list_items( $names, $r['list'], $spin['entrySalts'] ?? null );
 	$lfp   = lunaspin_list_commitment( $items );
 	$rfp   = lunaspin_rules_commitment( $r );
@@ -258,17 +262,23 @@ function lunaspin_below_limit( string $block, int $r ): bool {
 	return $low >= $r;
 }
 
-/** @nightcast/sdk pickMany on positions 0…n−1. */
+/**
+ * @nightcast/sdk pickMany on positions 0…n−1 (as src/core.js): the same partial Fisher–Yates
+ * swaps, keeping only the positions touched, so a million names cost no more than ten.
+ */
 function lunaspin_pick_many_indexes( string $output_hex, int $n, int $count ): array {
-	$out = lunaspin_from_hex( $output_hex, 32 );
-	$a   = range( 0, $n - 1 );
+	$out    = lunaspin_from_hex( $output_hex, 32 );
+	$moved  = array();
+	$picked = array();
 	for ( $i = 0; $i < $count; $i++ ) {
-		$j       = $i + lunaspin_uniform_int( lunaspin_random_word( $out, $i ), $n - $i );
-		$t       = $a[ $i ];
-		$a[ $i ] = $a[ $j ];
-		$a[ $j ] = $t;
+		$j           = $i + lunaspin_uniform_int( lunaspin_random_word( $out, $i ), $n - $i );
+		$ai          = $moved[ $i ] ?? $i;
+		$aj          = $moved[ $j ] ?? $j;
+		$moved[ $i ] = $aj;
+		$moved[ $j ] = $ai;
+		$picked[]    = $aj;
 	}
-	return array_slice( $a, 0, $count );
+	return $picked;
 }
 
 /** The result of a spin: 0-based positions, in order (as src/core.js resultIndexes). */
@@ -285,6 +295,9 @@ function lunaspin_result_indexes( string $output_hex, $rules, int $n ): array {
 	}
 	if ( 'teams' === $r['mode'] && $r['teams'] > $n ) {
 		throw new LunaSpin_Error( 'bad_teams', 'more teams than entries' );
+	}
+	if ( $n > LUNASPIN_MAX_ORDERED ) {
+		throw new LunaSpin_Error( 'too_many', 'shuffle and teams take at most ' . number_format( LUNASPIN_MAX_ORDERED ) . ' entries' );
 	}
 	return lunaspin_pick_many_indexes( $output_hex, $n, $n );
 }

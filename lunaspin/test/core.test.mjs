@@ -144,3 +144,39 @@ test('fixed test values (shared with the PHP twin)', () => {
   }
   for (const v of VECTORS.teams) assert.deepEqual(core.teamsOf(v.order, v.teams), v.out);
 });
+
+// 1M-name lists (Nov 2026): picking keeps only the swapped positions; the result must not change
+const fullPickMany = (output, n, count) => {
+  const out = typeof output === 'string' ? core.fromHex(output, 32) : output;
+  const a = Array.from({ length: n }, (_, i) => i);
+  for (let i = 0; i < count; i++) {
+    const j = i + Number(core.uniformInt(core.randomWord(out, i), BigInt(n - i)));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a.slice(0, count);
+};
+
+test('pickManyIndexes gives the same positions as the full Fisher–Yates swap', () => {
+  const outputs = ['00'.repeat(32), 'ab'.repeat(32), 'ff'.repeat(32), '0123456789abcdef'.repeat(4)];
+  for (const output of outputs) {
+    for (const [n, count] of [[2, 1], [2, 2], [5, 5], [37, 10], [1000, 100], [10000, 10000], [250000, 100]]) {
+      assert.deepEqual(core.pickManyIndexes(output, n, count), fullPickMany(output, n, count), `${output.slice(0, 4)} n=${n} count=${count}`);
+    }
+  }
+});
+
+test('a list of a million names locks and picks; shuffle and teams stop at 10,000', () => {
+  const names = Array.from({ length: core.MAX_ENTRIES }, (_, i) => `entrant${i}`);
+  const t0 = Date.now();
+  const lock = core.lockSpin({ names, rules: { mode: 'pick-many', count: 100, list: 'public', title: 'Big' }, salt: '11'.repeat(32) });
+  const picked = core.resultIndexes('cd'.repeat(32), lock.rules, names.length);
+  assert.equal(picked.length, 100);
+  assert.equal(new Set(picked).size, 100);
+  assert.ok(picked.every((i) => i >= 0 && i < names.length));
+  assert.ok(Date.now() - t0 < 20000, 'a million names in under 20 s');
+  assert.throws(() => core.checkEntries([...names, 'one more']), /at most 1,000,000/);
+  const big = names.slice(0, core.MAX_ORDERED + 1);
+  assert.throws(() => core.lockSpin({ names: big, rules: { mode: 'shuffle', list: 'public', title: '' }, salt: '11'.repeat(32) }), /shuffle and teams/);
+  assert.throws(() => core.resultIndexes('cd'.repeat(32), { mode: 'shuffle', list: 'public', title: '' }, big.length), /shuffle and teams/);
+  assert.equal(core.lockSpin({ names: names.slice(0, core.MAX_ORDERED), rules: { mode: 'shuffle', list: 'public', title: '' }, salt: '11'.repeat(32) }).items.length, core.MAX_ORDERED);
+});
