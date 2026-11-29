@@ -58,5 +58,38 @@ foreach ( array( array( 'mode' => 'shuffle', 'list' => 'private' ), array( 'mode
 	}
 }
 
+// 1M-name lists (Nov 2026): picking keeps only the swapped positions; the result must not change
+function full_pick_many( string $output_hex, int $n, int $count ): array {
+	$out = lunaspin_from_hex( $output_hex, 32 );
+	$a   = range( 0, $n - 1 );
+	for ( $i = 0; $i < $count; $i++ ) {
+		$j       = $i + lunaspin_uniform_int( lunaspin_random_word( $out, $i ), $n - $i );
+		$t       = $a[ $i ];
+		$a[ $i ] = $a[ $j ];
+		$a[ $j ] = $t;
+	}
+	return array_slice( $a, 0, $count );
+}
+foreach ( array( '00', 'ab', 'ff' ) as $o ) {
+	foreach ( array( array( 2, 2 ), array( 37, 10 ), array( 1000, 100 ), array( 10000, 10000 ), array( 250000, 100 ) ) as $nc ) {
+		check( "sparse pickMany {$o} n={$nc[0]} count={$nc[1]}", lunaspin_pick_many_indexes( str_repeat( $o, 32 ), $nc[0], $nc[1] ), full_pick_many( str_repeat( $o, 32 ), $nc[0], $nc[1] ) );
+	}
+}
+$big = array();
+for ( $i = 0; $i < LUNASPIN_MAX_ENTRIES; $i++ ) {
+	$big[] = 'entrant' . $i;
+}
+$t0   = microtime( true );
+$lock = lunaspin_lock_spin( array( 'names' => $big, 'rules' => array( 'mode' => 'pick-many', 'count' => 100, 'list' => 'public', 'title' => 'Big' ), 'salt' => str_repeat( '11', 32 ) ) );
+$res  = lunaspin_result_indexes( str_repeat( 'cd', 32 ), $lock['rules'], count( $big ) );
+check( 'a million names: 100 different winners', count( array_unique( $res ) ), 100 );
+echo '(a million names locked and picked in ' . round( microtime( true ) - $t0, 1 ) . " s)\n";
+try {
+	lunaspin_lock_spin( array( 'names' => array_slice( $big, 0, LUNASPIN_MAX_ORDERED + 1 ), 'rules' => array( 'mode' => 'shuffle', 'list' => 'public', 'title' => '' ), 'salt' => str_repeat( '11', 32 ) ) );
+	check( 'shuffle over 10,000 refused', 'accepted', 'refused' );
+} catch ( LunaSpin_Error $e ) {
+	$pass++;
+}
+
 echo "php: {$pass} passed, {$fail} failed" . ( $has_nfc ? '' : ' (no intl: NFC cases skipped)' ) . "\n";
 exit( $fail ? 1 : 0 );

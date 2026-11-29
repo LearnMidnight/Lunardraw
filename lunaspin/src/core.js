@@ -23,7 +23,9 @@ export const TAG = 'lunaspin|v1';
 export const CERTIFICATE_FORMAT = 'lunaspin-certificate/1';
 
 export const MIN_ENTRIES = 2;
-export const MAX_ENTRIES = 10000;
+export const MAX_ENTRIES = 1000000;
+/** Shuffle and teams put the whole list in order: up to 10,000 entries (picking works on any size). */
+export const MAX_ORDERED = 10000;
 export const MAX_NAME = 80;
 export const MAX_TITLE = 120;
 export const MAX_WINNERS = 100;
@@ -112,13 +114,17 @@ export const checkEntries = (names) => {
  * bytes (lengths 4-byte big-endian).
  */
 export const listCommitment = (items) => {
-  const parts = [enc.encode('nightcast:list:v1'), u32be(items.length)];
+  // hashed as it goes (not one big buffer): a million names is fine
+  const h = sha256.create();
+  h.update(enc.encode('nightcast:list:v1'));
+  h.update(u32be(items.length));
   for (const item of items) {
     if (typeof item !== 'string') throw new LunaSpinError('bad_entry', 'listCommitment takes strings');
     const b = enc.encode(item);
-    parts.push(u32be(b.length), b);
+    h.update(u32be(b.length));
+    h.update(b);
   }
-  return sha256Hex(...parts);
+  return toHex(h.digest());
 };
 
 /**
@@ -192,6 +198,7 @@ export const lockSpin = ({ names, rules, salt, entrySalts }) => {
   checkEntries(names);
   const r = checkRules(rules);
   if (r.mode === 'teams' && r.teams > names.length) throw new LunaSpinError('bad_teams', 'more teams than entries');
+  if ((r.mode === 'shuffle' || r.mode === 'teams') && names.length > MAX_ORDERED) throw new LunaSpinError('too_many', `shuffle and teams take at most ${MAX_ORDERED.toLocaleString('en-AU')} entries`);
   const items = listItems(names, r.list, entrySalts);
   const listFp = listCommitment(items);
   const rulesFp = rulesCommitment(r);
@@ -224,15 +231,25 @@ export const uniformInt = (word, n) => {
 
 const outputOf = (o) => (typeof o === 'string' ? fromHex(o, 32) : o);
 
-/** @nightcast/sdk `pickMany` on positions 0…n−1: `count` different positions, in draw order. */
+/**
+ * @nightcast/sdk `pickMany` on positions 0…n−1: `count` different positions, in draw order.
+ * The same partial Fisher–Yates swaps, but only the positions touched are kept (a Map), so picking
+ * 10 winners from a million names costs the same as from ten: the result is identical.
+ */
 export const pickManyIndexes = (output, n, count) => {
   const out = outputOf(output);
-  const a = Array.from({ length: n }, (_, i) => i);
+  const moved = new Map();
+  const at = (k) => (moved.has(k) ? moved.get(k) : k);
+  const picked = [];
   for (let i = 0; i < count; i++) {
     const j = i + Number(uniformInt(randomWord(out, i), BigInt(n - i)));
-    [a[i], a[j]] = [a[j], a[i]];
+    const ai = at(i);
+    const aj = at(j);
+    moved.set(i, aj);
+    moved.set(j, ai);
+    picked.push(aj);
   }
-  return a.slice(0, count);
+  return picked;
 };
 
 /** @nightcast/sdk `pick` on positions 0…n−1. */
@@ -251,6 +268,7 @@ export const resultIndexes = (output, rules, n) => {
     return pickManyIndexes(output, n, r.count);
   }
   if (r.mode === 'teams' && r.teams > n) throw new LunaSpinError('bad_teams', 'more teams than entries');
+  if (n > MAX_ORDERED) throw new LunaSpinError('too_many', `shuffle and teams take at most ${MAX_ORDERED.toLocaleString('en-AU')} entries`);
   return pickManyIndexes(output, n, n);
 };
 
