@@ -9,13 +9,13 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statfsSync, writeFileS
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { StarfallFeed } from '@lunardraw/keeper';
-import { DEFAULT_CONFIG, decide, digest, type Email, emptyState, evaluate, type GameInput, type HealthInput, type Inputs, type MonitorConfig, type MonitorState, noteRestarts, type ServiceInput, type Unit } from './monitor.js';
+import { DEFAULT_CONFIG, decide, digest, type Email, emptyState, evaluate, type GameInput, type HealthInput, type Inputs, type MonitorConfig, type MonitorState, noteRestarts, planRestarts, type ServiceInput, type Unit } from './monitor.js';
 import type { ServiceStatus } from './status-file.js';
 import { type OracleStatus, parseSoak, type SoakRun } from './monitor-nightcast.js';
 
 export const MONITOR_USAGE = `usage: ./lunardraw monitor --feed <file> --status-dir <dir> --to <address> --from <address> --mail-key <file>
        [--units <unit,unit,...>] [--runs <unit,unit,...>] [--game <spec>]... [--skip-classic]
-       [--health <name=url,...>] [--nightcast-status <file>] [--soak-log <file>] [--state <file>] [--min-dust <DUST>] [--digest-hour <0-23|-1>] [--tz <zone>]
+       [--health <name=url,...>] [--may-restart <unit,...>] [--nightcast-status <file>] [--soak-log <file>] [--state <file>] [--min-dust <DUST>] [--digest-hour <0-23|-1>] [--tz <zone>]
        [--dry-run] [--test]
 
 Checks Starfall once and emails what needs a person: a service stopped or restarting over and over,
@@ -40,6 +40,10 @@ feed the same draw checks; its alerts are named after it ("Starfall v2: draw 3 i
 units in --units too. --skip-classic leaves out Classic's keeper.json and oracle.json (once Classic has ended;
 drop --feed as well). --runs are units that run for a window each day and then stop, such as the house agents
 (lunardraw-agent-v2@nova): only a failed last run is reported, once, and "resolved" when the next window starts.
+
+A health endpoint that answers { ok: false, restart: ["<unit>"], problem: "…" } (LunaSpin's
+/wp-json/lunardraw/v1/lunaspin/health does, when spins are stuck) gets that unit restarted, if it's
+named in --may-restart, at most once every 20 minutes per unit, with a notice by email.
 
 --dry-run prints the email instead of sending it and leaves the state alone; --test sends a test email and exits.`;
 
@@ -169,6 +173,7 @@ export const monitor = async (argv: string[]): Promise<number> => {
       game: { type: 'string', multiple: true },
       'skip-classic': { type: 'boolean', default: false },
       health: { type: 'string' },
+      'may-restart': { type: 'string' },
       'nightcast-status': { type: 'string' },
       'soak-log': { type: 'string' },
       state: { type: 'string' },
@@ -240,6 +245,27 @@ export const monitor = async (argv: string[]): Promise<number> => {
     disk = undefined;
   }
   const health = await Promise.all(parseHealth(values.health).map((h) => readHealth(h.name, h.url)));
+  const loaded = readJson<MonitorState>(statePath);
+  const state: MonitorState = loaded.value ?? emptyState();
+  // restart what a health endpoint says is stuck (only units allowed by --may-restart)
+  const allowed = (values['may-restart'] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  for (const [name, units] of planRestarts(health, allowed, state, now)) {
+    const h = health.find((x) => x.name === name)!;
+    for (const u of units) {
+      if (dry) {
+        process.stdout.write(`(dry run: would restart ${u})\n`);
+        continue;
+      }
+      try {
+        execFileSync('systemctl', ['restart', u], { timeout: 90_000, stdio: 'ignore' });
+        (state.autoRestarts ??= {})[u] = now;
+        (h.restarted ??= []).push(u);
+        process.stdout.write(`restarted ${u} (${name})\n`);
+      } catch (err) {
+        process.stderr.write(`couldn't restart ${u}: ${err instanceof Error ? err.message : String(err)}\n`);
+      }
+    }
+  }
   const ncStatus = values['nightcast-status'] ? readJson<OracleStatus>(values['nightcast-status']) : undefined;
   let soak: SoakRun[] | undefined;
   let soakError: string | undefined;
@@ -256,8 +282,6 @@ export const monitor = async (argv: string[]): Promise<number> => {
       : undefined;
   const inputs: Inputs = { now, units, runs, services, games, feed: feed?.value, feedPath: values.feed, feedError: feed?.error, disk, health, nightcast };
 
-  const loaded = readJson<MonitorState>(statePath);
-  const state: MonitorState = loaded.value ?? emptyState();
   const alerts = evaluate(inputs, state, cfg);
   const email = decide(alerts, state, now, cfg);
   const daily = digest(inputs, state, cfg);

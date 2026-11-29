@@ -9,6 +9,10 @@
 # Classic's final draw has paid. When Classic has ended: --skip-classic, drop --feed and
 # Classic's three units (see the --game and --skip-classic notes in `./lunardraw monitor --help`).
 # The LunaSpin soak test was stopped (24 Nov 2026), so there's no --soak-log.
+# lunaspin: the site's own check that recent spins reach Midnight and get answered (theme 1.112.0+);
+# when they're stuck it names nightcast-mcp or nightcast-oracle, and the monitor restarts that one
+# (--may-restart), at most every 20 minutes, with a notice by email. Added after 29 Nov 2026, when both
+# services sat stuck for hours without crashing.
 [Unit]
 Description=Lunardraw monitor (email alerts)
 After=network-online.target
@@ -25,7 +29,8 @@ ExecStart=/root/Lunardraw-agents/lunardraw monitor \
   --units lunardraw-proof,lunardraw-starfall-keeper,lunardraw-starfall-oracle,lunardraw-registry,lunardraw-relay,nightcast-oracle,nightcast-mcp,lunardraw-starfall-v2-keeper,lunardraw-starfall-v2-oracle,lunardraw-proof-v2 \
   --game "v2=Starfall v2,feed=/root/lunardraw-feed/feed-v2.json,keeper=lunardraw-starfall-v2-keeper:/root/lunardraw-status/v2-keeper.json,oracle=lunardraw-starfall-v2-oracle:/root/lunardraw-status/v2-oracle.json" \
   --runs lunardraw-agent-v2@nova,lunardraw-agent-v2@orbit,lunardraw-agent-v2@pixel \
-  --health nightcast-mcp=http://127.0.0.1:6350/health \
+  --health nightcast-mcp=http://127.0.0.1:6350/health,lunaspin=https://lunardraw.io/wp-json/lunardraw/v1/lunaspin/health \
+  --may-restart nightcast-mcp,nightcast-oracle \
   --nightcast-status /root/lunardraw-status/nightcast-oracle.json \
   --from "Lunardraw alerts <alerts@lunardraw.io>" \
   --to ops@lunardraw.io \

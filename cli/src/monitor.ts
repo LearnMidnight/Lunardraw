@@ -74,7 +74,14 @@ export type Inputs = {
 };
 
 /** What one health endpoint answered: `{ ok, canRequest?, ... }` (Nightcast's MCP server), or why it didn't. */
-export type HealthInput = { name: string; url: string; body?: Record<string, unknown>; error?: string };
+export type HealthInput = {
+  name: string;
+  url: string;
+  body?: Record<string, unknown>;
+  error?: string;
+  /** Units the monitor restarted this run because this endpoint asked (`restart` in its body, allowed by `--may-restart`). */
+  restarted?: string[];
+};
 
 export type MonitorConfig = {
   /** A wallet below this much DUST (in DUST) is low. */
@@ -151,6 +158,8 @@ export type MonitorState = {
   lastVoids?: Record<string, number>;
   /** Local date (YYYY-MM-DD) of the last daily summary. */
   digestDate?: string;
+  /** When the monitor last restarted each unit itself (`--may-restart`), so it waits before doing it again. */
+  autoRestarts?: Record<string, number>;
   lastRunAt?: number;
 };
 
@@ -188,8 +197,34 @@ export const dustBudget = (night: number, spentPerDay: number, margin = 1.5) => 
 
 const journal = (unit: string) => `journalctl -u ${unit} --since "30 min ago" --no-pager | tail -40`;
 
-/** A one-off notice of a void draw (`void:12`, or a game's `v2:void:12`): kept a day, never "resolved". */
-const isVoidKey = (key: string) => /(^|:)void:\d+$/.test(key);
+/**
+ * A one-off notice, kept a day and never "resolved": a void draw (`void:12`, or a game's
+ * `v2:void:12`), or a restart the monitor made itself (`autorestart:nightcast-mcp:<minute>`).
+ */
+const isVoidKey = (key: string) => /(^|:)void:\d+$/.test(key) || key.startsWith('autorestart:');
+
+/** Minutes between two restarts of the same unit by the monitor. */
+export const AUTO_RESTART_GAP_MINS = 20;
+
+/**
+ * Which units to restart for the health endpoints that asked (body `{ ok: false, restart: [units] }`):
+ * only units named in `allowed`, and not one restarted within AUTO_RESTART_GAP_MINS.
+ */
+export const planRestarts = (health: HealthInput[], allowed: string[], state: MonitorState, now: number): Map<string, string[]> => {
+  const plan = new Map<string, string[]>();
+  const taken = new Set<string>();
+  for (const h of health) {
+    if (h.error || h.body?.ok !== false || !Array.isArray(h.body.restart)) continue;
+    for (const u of h.body.restart) {
+      if (typeof u !== 'string' || !allowed.includes(u) || taken.has(u)) continue;
+      const last = state.autoRestarts?.[u];
+      if (last !== undefined && now - last < AUTO_RESTART_GAP_MINS * MIN) continue;
+      taken.add(u);
+      plan.set(h.name, [...(plan.get(h.name) ?? []), u]);
+    }
+  }
+  return plan;
+};
 
 /** Restarts of `unit` within the last hour, from the samples plus the count now. */
 export const restartsInHour = (samples: { at: number; n: number }[], now: number, n: number): number => {
@@ -242,11 +277,22 @@ export const evaluate = (inp: Inputs, state: MonitorState, cfg: MonitorConfig = 
   }
 
   for (const h of inp.health ?? []) {
+    const problem = typeof h.body?.problem === 'string' ? h.body.problem : undefined;
+    for (const u of h.restarted ?? []) {
+      // a notice, sent at once: the restart may well fix it before the problem itself is confirmed
+      out.push({
+        key: `autorestart:${u}:${Math.floor(now / MIN)}`,
+        kind: 'notice',
+        title: `Restarted ${u}: ${problem ?? `${h.name} wasn't ok`}`,
+        detail: `${h.name} reported it (${h.url}), so the monitor restarted ${u}. If the problem is still there in the next runs, it's emailed as a problem; the monitor won't restart ${u} again for ${AUTO_RESTART_GAP_MINS} minutes.`,
+        check: [journal(u)],
+      });
+    }
     if (down.has(h.name)) continue; // its unit is already reported as not running
     const why = h.error
       ? `doesn't answer (${h.error})`
       : h.body?.ok !== true
-        ? 'answers, but not ok'
+        ? (problem ?? 'answers, but not ok')
         : h.body.canRequest === false
           ? `can't make requests yet${typeof h.body.reason === 'string' ? ` (${h.body.reason})` : ''}`
           : '';
@@ -254,7 +300,7 @@ export const evaluate = (inp: Inputs, state: MonitorState, cfg: MonitorConfig = 
       out.push({
         key: `health:${h.name}`,
         kind: 'problem',
-        title: `${h.name} ${why}`,
+        title: problem && h.body?.ok !== true && !h.error ? `${h.name}: ${problem}` : `${h.name} ${why}`,
         detail: h.body?.canRequest === false ? 'Its wallet is opening, syncing or out of DUST, or its daily limit is used up. New requests (LunaSpin spins) are refused until it can.' : undefined,
         check: [`curl -s ${h.url}`, journal(h.name)],
       });

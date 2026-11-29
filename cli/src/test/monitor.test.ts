@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { StarfallFeed, StarfallFeedDraw } from '@lunardraw/keeper';
-import { DEFAULT_CONFIG, decide, digest, emptyState, evaluate, type Inputs, noteRestarts, restartsInHour, type Unit } from '../monitor.js';
+import { DEFAULT_CONFIG, decide, digest, emptyState, evaluate, type Inputs, noteRestarts, restartsInHour, type Unit, planRestarts } from '../monitor.js';
 import { parseGame, parseHealth, parseShow, readHealth, sendEmail } from '../monitor-command.js';
 import { serviceStatus, type ServiceStatus } from '../status-file.js';
 
@@ -266,6 +266,29 @@ describe('the monitor', () => {
     expect(d.text).toContain('✗ lunardraw-agent-v2@pixel: last run failed');
     expect(d.text).toContain('✓ lunardraw-agent-v2@nova: between runs');
     expect(d.subject).toBe('🔴 Lunardraw daily: some problem(s)');
+  });
+
+  it('restarts a unit a health endpoint says is stuck (allowed units only, not again within 20 min) and sends one notice', () => {
+    const stuck = { name: 'lunaspin', url: 'https://x/health', body: { ok: false, restart: ['nightcast-mcp', 'not-allowed'], problem: 'a spin has waited 6 min to reach Midnight' } };
+    const state = { ...emptyState(), lastVoid: 0 };
+    const plan = planRestarts([stuck, { name: 'nightcast-mcp', url: 'http://y', body: { ok: true } }], ['nightcast-mcp', 'nightcast-oracle'], state, NOW);
+    expect([...plan]).toEqual([['lunaspin', ['nightcast-mcp']]]);
+    expect([...planRestarts([{ ...stuck, body: { ok: true, restart: ['nightcast-mcp'] } }], ['nightcast-mcp'], state, NOW)]).toEqual([]);
+    expect([...planRestarts([{ ...stuck, error: 'HTTP 500' }], ['nightcast-mcp'], state, NOW)]).toEqual([]);
+
+    // the run that restarted it: a notice at once, and the problem itself titled from the endpoint
+    state.autoRestarts = { 'nightcast-mcp': NOW };
+    const a = evaluate(inputs({ health: [{ ...stuck, restarted: ['nightcast-mcp'] }] }), state);
+    expect(a.map((x) => [x.key, x.kind, x.title])).toEqual([
+      [`autorestart:nightcast-mcp:${Math.floor(NOW / MIN)}`, 'notice', 'Restarted nightcast-mcp: a spin has waited 6 min to reach Midnight'],
+      ['health:lunaspin', 'problem', 'lunaspin: a spin has waited 6 min to reach Midnight'],
+    ]);
+    expect(decide(a, state, NOW)!.subject).toBe('🟡 Lunardraw: Restarted nightcast-mcp: a spin has waited 6 min to reach Midnight');
+    // not again within 20 minutes; again after
+    expect([...planRestarts([stuck], ['nightcast-mcp'], state, NOW + 10 * MIN)]).toEqual([]);
+    expect([...planRestarts([stuck], ['nightcast-mcp'], state, NOW + 21 * MIN)]).toEqual([['lunaspin', ['nightcast-mcp']]]);
+    // fixed by the restart: the problem was never confirmed, and the notice isn't "resolved"
+    expect(decide([], state, NOW + 5 * MIN)).toBeUndefined();
   });
 
   it('reads --game', () => {
