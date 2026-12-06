@@ -2,7 +2,7 @@
 
 **LunaSpin** is Lunardraw's free, verifiable name draw, powered by Nightcast: *every spin, random, verifiable, fair.* This folder holds the rules every spin's certificate depends on, in two twins that must agree exactly:
 
-- `src/core.js`: plain JavaScript for the browser and Node. `dist/lunaspin-core.js` is its browser build (`window.LunaSpinCore`, about 11 kB), which the lunardraw.io theme copies to `assets/js/lunaspin-core.js`.
+- `src/core.js`: plain JavaScript for the browser and Node. `dist/lunaspin-core.js` is its browser build (`window.LunaSpinCore`, about 15 kB), which the lunardraw.io theme copies to `assets/js/lunaspin-core.js`.
 - `php/lunaspin-core.php`: the PHP twin the theme's server side uses.
 
 ## The rules (scheme `lunaspin:v1`, tag `lunaspin|v1`)
@@ -13,7 +13,8 @@
 | Entries | 2–1,000,000, each 1–80 characters (code points); duplicates count twice. `shuffle` and `teams` order the whole list, so they take at most 10,000 (`MAX_ORDERED`). A site may set its own lower limit (lunardraw.io: 10,000 free) |
 | List fingerprint | Nightcast's `listCommitment`: SHA-256("nightcast:list:v1" ‖ u32be(count) ‖ for each: u32be(len) ‖ UTF-8) |
 | Private-list entry | `SHA-256(pad32("lunaspin:entry:v1") ‖ salt16 ‖ u32be(len) ‖ UTF-8)`; the list fingerprint is then taken over these hashes (hex) |
-| Rules | `listCommitment(["lunaspin:rules:v1", "mode=…", ("count=…" for pick-many), ("teams=…" for teams), "list=…", "title=…"])` |
+| Private list in groups | For a big private list, so one entry can be checked without downloading every hash. Rules carry `group` (2–65,536 entries; LunaSpin uses 1,000). Each group's hash is `SHA-256(pad32("lunaspin:group:v1") ‖ u32be(entries in the group) ‖ their entry hashes, 32 bytes each)`; the last group holds what is left. The list fingerprint is `listCommitment(["lunaspin:groups:v1", "n=<entry count>", group hash 0 (hex), group hash 1, …])`, which fixes the count and every group. To check entry i: its group is ⌊i / group⌋; that group's entry hashes must hash to the group's hash, and the entry's hash must sit at place i mod group (`entryInGroup`). A proof file carries `count`, `groups`, `winners` and `opened` (the entry hashes of each group a winner is in) |
+| Rules | `listCommitment(["lunaspin:rules:v1", "mode=…", ("count=…" for pick-many), ("teams=…" for teams), "list=…", ("group=…" for a private list in groups), "title=…"])` |
 | Seed | `SHA-256(pad32("lunaspin:v1") ‖ listFp ‖ rulesFp ‖ salt32)` |
 | Word i | the contract's `randomWord`: `SHA-256(pad32("nightcast:word:v0") ‖ output ‖ u32le(i))` |
 | Number in [0, n) | `@nightcast/sdk` `uniformInt` (no modulo bias) |

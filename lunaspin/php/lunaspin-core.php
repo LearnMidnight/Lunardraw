@@ -24,6 +24,11 @@ const LUNASPIN_MAX_NAME           = 80;
 const LUNASPIN_MAX_TITLE          = 120;
 const LUNASPIN_MAX_WINNERS        = 100;
 const LUNASPIN_MAX_TEAMS          = 50;
+// A big private list is fingerprinted in groups of entries, so one entry can be checked from its own
+// group without the whole list. LunaSpin uses 1,000; a spin's rules say the size it used.
+const LUNASPIN_GROUP              = 1000;
+const LUNASPIN_MIN_GROUP          = 2;
+const LUNASPIN_MAX_GROUP          = 65536;
 const LUNASPIN_SPACE              = '\t\n\x{0B}\f\r \x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}';
 
 /** A rule was broken; `code` matches the JS error codes. */
@@ -145,6 +150,16 @@ function lunaspin_check_rules( $rules ): array {
 		}
 		$r['teams'] = $t;
 	}
+	if ( isset( $rules['group'] ) ) {
+		$g = $rules['group'];
+		if ( 'private' !== $list ) {
+			throw new LunaSpin_Error( 'bad_group', 'only a private list is fingerprinted in groups' );
+		}
+		if ( ! is_int( $g ) || $g < LUNASPIN_MIN_GROUP || $g > LUNASPIN_MAX_GROUP ) {
+			throw new LunaSpin_Error( 'bad_group', 'a group is ' . LUNASPIN_MIN_GROUP . ' to ' . LUNASPIN_MAX_GROUP . ' entries' );
+		}
+		$r['group'] = $g;
+	}
 	return $r;
 }
 
@@ -159,6 +174,9 @@ function lunaspin_rules_list( $rules ): array {
 		$out[] = 'teams=' . $r['teams'];
 	}
 	$out[] = 'list=' . $r['list'];
+	if ( ! empty( $r['group'] ) ) {
+		$out[] = 'group=' . $r['group'];
+	}
 	$out[] = 'title=' . $r['title'];
 	return $out;
 }
@@ -170,6 +188,80 @@ function lunaspin_rules_commitment( $rules ): string {
 /** A private list's entry hash: SHA-256 of pad32("lunaspin:entry:v1"), the 16-byte salt, the name's length and bytes. */
 function lunaspin_entry_hash( string $salt_hex, string $name ): string {
 	return hash( 'sha256', lunaspin_pad32( 'lunaspin:entry:v1' ) . lunaspin_from_hex( $salt_hex, 16 ) . pack( 'N', strlen( $name ) ) . $name );
+}
+
+/**
+ * Every entry hash of a private list as one binary string (32 bytes each, in list order).
+ * $entry_salts: one hex salt per entry, or one binary string of the salts end to end (16 bytes each).
+ */
+function lunaspin_entry_bytes( array $names, $entry_salts ): string {
+	$names  = array_values( $names );
+	$n      = count( $names );
+	$packed = is_string( $entry_salts );
+	if ( $packed ? strlen( $entry_salts ) !== 16 * $n : ! is_array( $entry_salts ) || count( $entry_salts ) !== $n ) {
+		throw new LunaSpin_Error( 'bad_salts', 'one salt per entry' );
+	}
+	$domain = lunaspin_pad32( 'lunaspin:entry:v1' );
+	$out    = ''; // one string, added to as it goes: a million entries is 32 MB, not a million small strings
+	foreach ( $names as $i => $name ) {
+		$salt = $packed ? substr( $entry_salts, 16 * $i, 16 ) : lunaspin_from_hex( (string) $entry_salts[ $i ], 16 );
+		$out .= hash( 'sha256', $domain . $salt . pack( 'N', strlen( $name ) ) . $name, true );
+	}
+	return $out;
+}
+
+function lunaspin_group_count( int $count, int $group ): int {
+	return (int) ceil( $count / $group );
+}
+
+/** How many entries group $g (0-based) holds: $group, or what is left in the last one. */
+function lunaspin_group_size( int $count, int $group, int $g ): int {
+	return max( 0, min( $group, $count - $g * $group ) );
+}
+
+/**
+ * A group's hash: SHA-256 of pad32("lunaspin:group:v1"), how many entries it holds (4-byte big-endian),
+ * then their entry hashes (32 bytes each). $hashes: the binary string, or a list of hex.
+ */
+function lunaspin_group_hash( $hashes ): string {
+	if ( is_array( $hashes ) ) {
+		$bin = '';
+		foreach ( $hashes as $h ) {
+			$bin .= lunaspin_from_hex( (string) $h, 32 );
+		}
+		$hashes = $bin;
+	}
+	if ( ! is_string( $hashes ) || '' === $hashes || 0 !== strlen( $hashes ) % 32 ) {
+		throw new LunaSpin_Error( 'bad_group', 'a group is one or more 32-byte entry hashes' );
+	}
+	return hash( 'sha256', lunaspin_pad32( 'lunaspin:group:v1' ) . pack( 'N', intdiv( strlen( $hashes ), 32 ) ) . $hashes );
+}
+
+/** The group hashes (hex) of a binary string of entry hashes, $group entries to a group. */
+function lunaspin_groups_of( string $bytes, int $group ): array {
+	if ( '' === $bytes || 0 !== strlen( $bytes ) % 32 ) {
+		throw new LunaSpin_Error( 'bad_group', 'entry hashes are 32 bytes each' );
+	}
+	$out = array();
+	for ( $o = 0, $len = strlen( $bytes ); $o < $len; $o += 32 * $group ) {
+		$out[] = lunaspin_group_hash( substr( $bytes, $o, 32 * $group ) );
+	}
+	return $out;
+}
+
+/** A grouped private list as fingerprinted: a heading, the entry count, then each group's hash (hex). */
+function lunaspin_grouped_items( int $count, array $groups ): array {
+	return array_merge( array( 'lunaspin:groups:v1', 'n=' . $count ), array_values( $groups ) );
+}
+
+/** Is this name, with this salt, entry $index (0-based) of a grouped private list? $entries: the hashes (hex) of the group it falls in. */
+function lunaspin_entry_in_group( int $group, int $count, array $groups, int $index, $entries, string $salt_hex, string $name ): bool {
+	$g = intdiv( $index, $group );
+	return $index >= 0 && $index < $count
+		&& count( $groups ) === lunaspin_group_count( $count, $group )
+		&& is_array( $entries ) && count( $entries ) === lunaspin_group_size( $count, $group, $g )
+		&& lunaspin_group_hash( $entries ) === $groups[ $g ]
+		&& lunaspin_entry_hash( $salt_hex, $name ) === $entries[ $index % $group ];
 }
 
 function lunaspin_list_items( array $names, string $list, $entry_salts = null ): array {
@@ -191,7 +283,11 @@ function lunaspin_spin_seed( string $list_fp, string $rules_fp, string $salt_hex
 	return hash( 'sha256', lunaspin_pad32( LUNASPIN_SCHEME ) . lunaspin_from_hex( $list_fp, 32 ) . lunaspin_from_hex( $rules_fp, 32 ) . lunaspin_from_hex( $salt_hex, 32 ) );
 }
 
-/** Everything that goes into a spin's seed. Keys: names, rules, salt, entrySalts (private lists). */
+/**
+ * Everything that goes into a spin's seed. Keys: names, rules, salt, entrySalts (private lists).
+ * A private list in groups (rules.group) also returns 'groups' (the group hashes) and 'entries'
+ * (every entry hash, one binary string); its entrySalts may be one binary string, 16 bytes each.
+ */
 function lunaspin_lock_spin( array $spin ): array {
 	$names = lunaspin_check_entries( $spin['names'] ?? null );
 	$r     = lunaspin_check_rules( $spin['rules'] ?? array() );
@@ -201,9 +297,24 @@ function lunaspin_lock_spin( array $spin ): array {
 	if ( ( 'shuffle' === $r['mode'] || 'teams' === $r['mode'] ) && count( $names ) > LUNASPIN_MAX_ORDERED ) {
 		throw new LunaSpin_Error( 'too_many', 'shuffle and teams take at most ' . number_format( LUNASPIN_MAX_ORDERED ) . ' entries' );
 	}
+	$rfp = lunaspin_rules_commitment( $r );
+	if ( ! empty( $r['group'] ) ) {
+		$entries = lunaspin_entry_bytes( $names, $spin['entrySalts'] ?? null );
+		$groups  = lunaspin_groups_of( $entries, $r['group'] );
+		$items   = lunaspin_grouped_items( count( $names ), $groups );
+		$lfp     = lunaspin_list_commitment( $items );
+		return array(
+			'rules'   => $r,
+			'items'   => $items,
+			'listFp'  => $lfp,
+			'rulesFp' => $rfp,
+			'seed'    => lunaspin_spin_seed( $lfp, $rfp, (string) ( $spin['salt'] ?? '' ) ),
+			'groups'  => $groups,
+			'entries' => $entries,
+		);
+	}
 	$items = lunaspin_list_items( $names, $r['list'], $spin['entrySalts'] ?? null );
 	$lfp   = lunaspin_list_commitment( $items );
-	$rfp   = lunaspin_rules_commitment( $r );
 	return array(
 		'rules'   => $r,
 		'items'   => $items,
