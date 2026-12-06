@@ -130,11 +130,102 @@ test('a private spin checks without the other names, and entrants find themselve
   assert.equal(lock.items.indexOf(core.entryHash(core.saltFromReceipt(code), 'Dev')), -1);
 });
 
+test('a private list in groups checks from the winners\' groups alone, and entrants find themselves from one group', () => {
+  const names = Array.from({ length: 2345 }, (_, i) => `member ${i}`);
+  const entrySalts = names.map((_, i) => createHash('sha256').update(`s${i}`).digest('hex').slice(0, 32));
+  const rules = { mode: 'pick-many', count: 3, list: 'private', group: 1000, title: 'Grouped' };
+  const salt = '66'.repeat(32);
+  const lock = core.lockSpin({ names, rules, salt, entrySalts });
+  assert.equal(lock.groups.length, 3);
+  assert.equal(lock.entries.length, 32 * names.length);
+  assert.deepEqual(lock.items.slice(0, 2), ['lunaspin:groups:v1', 'n=2345']);
+  // the same lock from the salts packed end to end (how a browser holds a million of them)
+  const packed = new Uint8Array(16 * names.length);
+  entrySalts.forEach((h, i) => packed.set(core.fromHex(h, 16), 16 * i));
+  assert.equal(core.lockSpin({ names, rules, salt, entrySalts: packed }).seed, lock.seed);
+  // in groups, the fingerprint is not the flat private one, and the group size is part of the rules
+  assert.notEqual(lock.listFp, core.lockSpin({ names, rules: { ...rules, group: undefined }, salt, entrySalts }).listFp);
+  assert.notEqual(lock.rulesFp, core.rulesCommitment({ ...rules, group: 500 }));
+  assert.notEqual(lock.rulesFp, core.rulesCommitment({ mode: 'pick-many', count: 3, list: 'private', title: 'Grouped' }));
+
+  const entriesOf = (g) => Array.from({ length: core.groupSize(names.length, 1000, g) }, (_, k) => core.toHex(lock.entries.subarray(32 * (1000 * g + k), 32 * (1000 * g + k) + 32)));
+  const output = 'ef'.repeat(32);
+  const result = core.resultIndexes(output, rules, names.length);
+  const winners = result.map((i) => ({ index: i, name: names[i], salt: entrySalts[i] }));
+  const opened = Object.fromEntries([...new Set(result.map((i) => Math.floor(i / 1000)))].map((g) => [g, entriesOf(g)]));
+  const proof = { tag: core.TAG, seed: lock.seed, salt, rules, count: names.length, groups: lock.groups, opened, output, result, winners };
+  const ok = core.checkProof(proof);
+  assert.ok(ok.locked && ok.follows);
+  assert.equal(ok.listFp, lock.listFp);
+
+  // every change is caught
+  const g0 = Math.floor(result[0] / 1000);
+  assert.equal(core.checkProof({ ...proof, winners: [{ ...winners[0], name: 'Mallory' }, ...winners.slice(1)] }).follows, false);
+  assert.equal(core.checkProof({ ...proof, winners: [{ ...winners[0], salt: '00'.repeat(16) }, ...winners.slice(1)] }).follows, false);
+  assert.equal(core.checkProof({ ...proof, winners: winners.slice(1) }).follows, false);
+  assert.equal(core.checkProof({ ...proof, opened: {} }).follows, false);
+  const swapped = [...opened[g0]]; [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
+  assert.equal(core.checkProof({ ...proof, opened: { ...opened, [g0]: swapped } }).follows, false);
+  assert.equal(core.checkProof({ ...proof, opened: { ...opened, [g0]: opened[g0].slice(0, -1) } }).follows, false);
+  assert.equal(core.checkProof({ ...proof, groups: [lock.groups[1], lock.groups[0], lock.groups[2]] }).locked, false);
+  assert.equal(core.checkProof({ ...proof, rules: { ...rules, group: 999 } }).locked, false);
+  assert.throws(() => core.checkProof({ ...proof, count: names.length + 1000 }), /groups do not fit/); // a count that needs another group
+  assert.equal(core.checkProof({ ...proof, count: names.length + 1 }).locked, false); // a count the same groups could hold: the fingerprint says otherwise
+  assert.throws(() => core.checkProof({ ...proof, groups: lock.groups.slice(0, 2) }), /groups do not fit/);
+  assert.throws(() => core.checkProof({ ...proof, count: undefined }), /entry count/);
+
+  // an entrant, with their name and receipt code, from their own group
+  const me = 2100;
+  const mine = { group: 1000, count: names.length, groups: lock.groups, index: me, entries: entriesOf(2), salt: core.saltFromReceipt(core.receiptCode(entrySalts[me])), name: names[me] };
+  assert.equal(core.entryInGroup(mine), true);
+  assert.equal(core.entryInGroup({ ...mine, name: names[me + 1] }), false);
+  assert.equal(core.entryInGroup({ ...mine, index: me + 1 }), false);
+  assert.equal(core.entryInGroup({ ...mine, entries: entriesOf(1) }), false);
+  assert.equal(core.entryInGroup({ ...mine, index: names.length + 5 }), false);
+  assert.equal(core.entryInGroup({ ...mine, groups: lock.groups.slice(0, 2) }), false);
+  assert.equal(core.entryInGroup({ ...mine, entries: undefined }), false);
+
+  // groups are for private lists, and sized 2 to 65,536
+  assert.throws(() => core.checkRules({ mode: 'pick', list: 'public', group: 1000 }), /only a private list/);
+  assert.throws(() => core.checkRules({ mode: 'pick', list: 'private', group: 1 }), /a group is/);
+  assert.throws(() => core.checkRules({ mode: 'pick', list: 'private', group: 65537 }), /a group is/);
+  assert.throws(() => core.checkRules({ mode: 'pick', list: 'private', group: '1000' }), /a group is/);
+  assert.deepEqual(core.rulesList({ mode: 'pick', list: 'private', group: 1000, title: 'T' }), ['lunaspin:rules:v1', 'mode=pick', 'list=private', 'group=1000', 'title=T']);
+  assert.deepEqual(core.rulesList({ mode: 'pick', list: 'private', title: 'T' }), ['lunaspin:rules:v1', 'mode=pick', 'list=private', 'title=T']);
+});
+
+test('a million private entries lock in groups, from packed salts', () => {
+  const names = Array.from({ length: core.MAX_ENTRIES }, (_, i) => `entrant${i}`);
+  const salts = new Uint8Array(16 * names.length);
+  for (let o = 0; o < salts.length; o += 65536) salts.set(randomBytes(Math.min(65536, salts.length - o)), o);
+  const t0 = Date.now();
+  const lock = core.lockSpin({ names, rules: { mode: 'pick', list: 'private', group: core.GROUP, title: 'Big and private' }, salt: '22'.repeat(32), entrySalts: salts });
+  const took = Date.now() - t0;
+  assert.equal(lock.groups.length, 1000);
+  assert.equal(lock.items.length, 1002);
+  assert.equal(lock.entries.length, 32 * core.MAX_ENTRIES);
+  assert.ok(took < 30000, 'a million private entries in under 30 s');
+  console.log(`(a million private entries locked in ${(took / 1000).toFixed(1)} s)`);
+  const [w] = core.resultIndexes('cd'.repeat(32), lock.rules, names.length);
+  const g = Math.floor(w / core.GROUP);
+  const entries = Array.from({ length: core.GROUP }, (_, k) => core.toHex(lock.entries.subarray(32 * (g * core.GROUP + k), 32 * (g * core.GROUP + k) + 32)));
+  assert.equal(core.entryInGroup({ group: core.GROUP, count: names.length, groups: lock.groups, index: w, entries, salt: core.toHex(salts.subarray(16 * w, 16 * w + 16)), name: names[w] }), true);
+});
+
 test('fixed test values (shared with the PHP twin)', () => {
   for (const v of VECTORS.tidy) assert.equal(core.tidy(v.in), v.out);
   for (const v of VECTORS.listCommitment) assert.equal(core.listCommitment(v.items), v.hash);
   for (const v of VECTORS.rules) assert.equal(core.rulesCommitment(v.rules), v.hash);
   for (const v of VECTORS.entryHash) assert.equal(core.entryHash(v.salt, v.name), v.hash);
+  for (const v of VECTORS.grouped) {
+    const names = v.names ?? Array.from({ length: v.count }, (_, i) => `@member${i}`);
+    const salts = v.salts ?? names.map((_, i) => createHash('sha256').update(`entry-${i}`).digest('hex').slice(0, 32));
+    const bytes = core.entryBytes(names, salts);
+    if (v.entries) assert.deepEqual(Array.from({ length: v.count }, (_, i) => core.toHex(bytes.subarray(32 * i, 32 * i + 32))), v.entries);
+    assert.deepEqual(core.groupsOf(bytes, v.group), v.groups);
+    assert.equal(core.listCommitment(core.groupedItems(v.count, v.groups)), v.listFp);
+    assert.equal(core.lockSpin({ names, rules: { mode: 'pick', list: 'private', group: v.group, title: '' }, salt: '00'.repeat(32), entrySalts: salts }).listFp, v.listFp);
+  }
   for (const v of VECTORS.spins) {
     const lock = core.lockSpin(v);
     assert.equal(lock.listFp, v.listFp);

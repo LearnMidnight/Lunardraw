@@ -174,6 +174,24 @@
     "title=Five-a-side 🌙"
    ],
    "hash": "7320902a25907cd87526b3daec4e14c86fe8ddfd5c052febb7efdb19edd454e1"
+  },
+  {
+   "rules": {
+    "mode": "pick-many",
+    "count": 2,
+    "list": "private",
+    "group": 5,
+    "title": "Private, in groups of 5"
+   },
+   "list": [
+    "lunaspin:rules:v1",
+    "mode=pick-many",
+    "count=2",
+    "list=private",
+    "group=5",
+    "title=Private, in groups of 5"
+   ],
+   "hash": "013a0cbdad2c0fa2f6c55270c06dc468698fb67198cfb86520a911f03a51427c"
   }
  ],
  "entryHash": [
@@ -191,6 +209,172 @@
    "salt": "134b792091e5e2cde29804f30ac5a762",
    "name": "@quiet_fox #817",
    "hash": "49ede2d130e9cd9005bc675473965f5f7894566ca3abfff006f6d8b0cd977ef9"
+  }
+ ],
+ "grouped": [
+  {
+   "count": 12,
+   "group": 5,
+   "names": [
+    "Ava",
+    "Ben",
+    "Chloe",
+    "Dev",
+    "Ella",
+    "Finn",
+    "Grace",
+    "Hugo",
+    "Isla",
+    "Kai",
+    "Leo",
+    "Mia"
+   ],
+   "salts": [
+    "f12f4ca1e8e6c6e3605fc3d380966849",
+    "5e2d5d1e58e94d7607e0745cd3e612c4",
+    "edda7b47233f9790fcc6d116d0a0c0ea",
+    "6e18ec763c0751ffab6eddca795cf9a0",
+    "75fd4a268b09c13ab16af6af68987296",
+    "b7c2e52d90733be990c46f507e7ea315",
+    "05cf6326adfd4b14809361fa0a8d2b22",
+    "29fd7f922bf17266ec390af322024daf",
+    "92d11bcc469c24d37a908c037f5b3caa",
+    "7e7768dc6b4b94a8c5df482611950155",
+    "14f026c4a66a5520225e9dc7f3697dea",
+    "8a18d2d839f05cf6635a52959edf6486"
+   ],
+   "entries": [
+    "7c9c2d45a7474a88af793f96abae2f070fffaa4fafb1a2233e72c83c12f1ecda",
+    "f3a38fd5d8886e8af7ae5556ac8d4fa33c073bc65a3ba1dd508683b025dc52d0",
+    "acb29925eaf7baa3a20455778557f69e163c28febab8862709c6a6cca330b875",
+    "18fa9d87257278b21d78e17460d86e3ebb2da61c41f169a4125d84bc5589c93e",
+    "f58c719af8a2921bdcd93f787ec4602432d37f53e11375afb343cae786d9880e",
+    "6a822bdfba25d13882f6558f60474cd33aef61f0c0965b7dad68a3c3f700f186",
+    "945decf35350ac5dcf05aa640a75098d1d67c954b32f306eb82c50429fa3fc83",
+    "3c67f2d8a39a02117ba15646c9430b1a1e08f7a1e84718c05fa41dfcd5b6b36d",
+    "af1c041fd0d7ee5f7aa727309bf5565e454b70e9e9e35cbed8f346260dfe872c",
+    "d941c58d6a273360e110fb488a1bcb337457dc1d64ab96770411e4062dd17fdc",
+    "bfb35a5cb48cc5d0f1f1e1361d29302fdd462239f05289cedb3e3adb11a4523c",
+    "83ee3bc4211aa9a38c3875d3ce7b053c14346a6a1ab0f018a86bf31a094d5bd2"
+   ],
+   "groups": [
+    "d74e744b417c51fe71f6926921621d6f7cba7b2b6040a2ffaeb810076b8f4a03",
+    "1f15f1c129daa28a651c8c5354867b34b70a108b0454500f500b1d3b5709d6f7",
+    "6be3aec6078613b9c1b4eab3d8c94fb966a9fc120a5de257afc4deec38a239af"
+   ],
+   "listFp": "a9e80e8204a04029886e28327c4a7b9b90106db5de4e46b5c613236c78906538"
+  },
+  {
+   "count": 12,
+   "group": 12,
+   "names": [
+    "Ava",
+    "Ben",
+    "Chloe",
+    "Dev",
+    "Ella",
+    "Finn",
+    "Grace",
+    "Hugo",
+    "Isla",
+    "Kai",
+    "Leo",
+    "Mia"
+   ],
+   "salts": [
+    "f12f4ca1e8e6c6e3605fc3d380966849",
+    "5e2d5d1e58e94d7607e0745cd3e612c4",
+    "edda7b47233f9790fcc6d116d0a0c0ea",
+    "6e18ec763c0751ffab6eddca795cf9a0",
+    "75fd4a268b09c13ab16af6af68987296",
+    "b7c2e52d90733be990c46f507e7ea315",
+    "05cf6326adfd4b14809361fa0a8d2b22",
+    "29fd7f922bf17266ec390af322024daf",
+    "92d11bcc469c24d37a908c037f5b3caa",
+    "7e7768dc6b4b94a8c5df482611950155",
+    "14f026c4a66a5520225e9dc7f3697dea",
+    "8a18d2d839f05cf6635a52959edf6486"
+   ],
+   "entries": [
+    "7c9c2d45a7474a88af793f96abae2f070fffaa4fafb1a2233e72c83c12f1ecda",
+    "f3a38fd5d8886e8af7ae5556ac8d4fa33c073bc65a3ba1dd508683b025dc52d0",
+    "acb29925eaf7baa3a20455778557f69e163c28febab8862709c6a6cca330b875",
+    "18fa9d87257278b21d78e17460d86e3ebb2da61c41f169a4125d84bc5589c93e",
+    "f58c719af8a2921bdcd93f787ec4602432d37f53e11375afb343cae786d9880e",
+    "6a822bdfba25d13882f6558f60474cd33aef61f0c0965b7dad68a3c3f700f186",
+    "945decf35350ac5dcf05aa640a75098d1d67c954b32f306eb82c50429fa3fc83",
+    "3c67f2d8a39a02117ba15646c9430b1a1e08f7a1e84718c05fa41dfcd5b6b36d",
+    "af1c041fd0d7ee5f7aa727309bf5565e454b70e9e9e35cbed8f346260dfe872c",
+    "d941c58d6a273360e110fb488a1bcb337457dc1d64ab96770411e4062dd17fdc",
+    "bfb35a5cb48cc5d0f1f1e1361d29302fdd462239f05289cedb3e3adb11a4523c",
+    "83ee3bc4211aa9a38c3875d3ce7b053c14346a6a1ab0f018a86bf31a094d5bd2"
+   ],
+   "groups": [
+    "16dac6ade31f1ef77ead246469f85a0d9468517627f8e663268755e5d78f63ed"
+   ],
+   "listFp": "1b9c1e474d8abb8cdc0c415a08934b92dd0de5e125233f1dae9c6e16c4a98ef8"
+  },
+  {
+   "count": 10,
+   "group": 2,
+   "names": [
+    "Ava",
+    "Ben",
+    "Chloe",
+    "Dev",
+    "Ella",
+    "Finn",
+    "Grace",
+    "Hugo",
+    "Isla",
+    "Kai"
+   ],
+   "salts": [
+    "f12f4ca1e8e6c6e3605fc3d380966849",
+    "5e2d5d1e58e94d7607e0745cd3e612c4",
+    "edda7b47233f9790fcc6d116d0a0c0ea",
+    "6e18ec763c0751ffab6eddca795cf9a0",
+    "75fd4a268b09c13ab16af6af68987296",
+    "b7c2e52d90733be990c46f507e7ea315",
+    "05cf6326adfd4b14809361fa0a8d2b22",
+    "29fd7f922bf17266ec390af322024daf",
+    "92d11bcc469c24d37a908c037f5b3caa",
+    "7e7768dc6b4b94a8c5df482611950155"
+   ],
+   "entries": [
+    "7c9c2d45a7474a88af793f96abae2f070fffaa4fafb1a2233e72c83c12f1ecda",
+    "f3a38fd5d8886e8af7ae5556ac8d4fa33c073bc65a3ba1dd508683b025dc52d0",
+    "acb29925eaf7baa3a20455778557f69e163c28febab8862709c6a6cca330b875",
+    "18fa9d87257278b21d78e17460d86e3ebb2da61c41f169a4125d84bc5589c93e",
+    "f58c719af8a2921bdcd93f787ec4602432d37f53e11375afb343cae786d9880e",
+    "6a822bdfba25d13882f6558f60474cd33aef61f0c0965b7dad68a3c3f700f186",
+    "945decf35350ac5dcf05aa640a75098d1d67c954b32f306eb82c50429fa3fc83",
+    "3c67f2d8a39a02117ba15646c9430b1a1e08f7a1e84718c05fa41dfcd5b6b36d",
+    "af1c041fd0d7ee5f7aa727309bf5565e454b70e9e9e35cbed8f346260dfe872c",
+    "d941c58d6a273360e110fb488a1bcb337457dc1d64ab96770411e4062dd17fdc"
+   ],
+   "groups": [
+    "a4ed842b6e4bcb8ee2a0ae0905e8b988436821ca5df6b7727b2af39aa3340616",
+    "1ac229b1d131e73da5d2f162f23fdb6f0c09c3218d7260b20cebfb86580ba923",
+    "27f480a3bbec34fe64ae176b5dd837ea4ebc014c2d7555b0eb4fa7c822fb7a5a",
+    "9678c292ef93694e2e98ff5fba9ea9ce279d528d794d3966f05468e164f15761",
+    "4d2e0b150c4e1478f914d6acd76bc90f59154643ed640a3a477bbae3d3a76969"
+   ],
+   "listFp": "8d7e1b8888113593f7d7cfc6d516a52fe792c938955acf69a8ff7c503e2bc60a"
+  },
+  {
+   "count": 2501,
+   "group": 1000,
+   "names": null,
+   "salts": null,
+   "entries": null,
+   "groups": [
+    "8aa3488138e1cc44f16b5829d91989ccd366cd45cada6014d915c9e74621d4e1",
+    "ca0174cce2777321cbf90d0cb8c4d58a9ba1158acfd2c3b5e3cb27c8e7a2d5c3",
+    "9ae42f24044831d7852042aed41feaa96e06fb5d14e0c8c6c51c1c854eb93503"
+   ],
+   "listFp": "33dc1b234696e4bc5d328dd0cc0c0505ef1668f99cbab96273914095e2068d2f",
+   "note": "names are \"@member0\", \"@member1\", …; each salt is the first 16 bytes of SHA-256(\"entry-0\"), SHA-256(\"entry-1\"), …"
   }
  ],
  "words": [
@@ -1676,6 +1860,52 @@
     2,
     8,
     9
+   ]
+  },
+  {
+   "names": [
+    "Ava",
+    "Ben",
+    "Chloe",
+    "Dev",
+    "Ella",
+    "Finn",
+    "Grace",
+    "Hugo",
+    "Isla",
+    "Kai",
+    "Leo",
+    "Mia"
+   ],
+   "rules": {
+    "mode": "pick-many",
+    "count": 2,
+    "list": "private",
+    "group": 5,
+    "title": "Private, in groups of 5"
+   },
+   "salt": "7896a4ea95a6d7da9d0bdfd13978b15bde044269b592d968a6c4404a236472be",
+   "output": "ecd815fd3504090f5eda8c69b8f5b16db8e18b556c757dfb7b589c94c690825f",
+   "entrySalts": [
+    "f12f4ca1e8e6c6e3605fc3d380966849",
+    "5e2d5d1e58e94d7607e0745cd3e612c4",
+    "edda7b47233f9790fcc6d116d0a0c0ea",
+    "6e18ec763c0751ffab6eddca795cf9a0",
+    "75fd4a268b09c13ab16af6af68987296",
+    "b7c2e52d90733be990c46f507e7ea315",
+    "05cf6326adfd4b14809361fa0a8d2b22",
+    "29fd7f922bf17266ec390af322024daf",
+    "92d11bcc469c24d37a908c037f5b3caa",
+    "7e7768dc6b4b94a8c5df482611950155",
+    "14f026c4a66a5520225e9dc7f3697dea",
+    "8a18d2d839f05cf6635a52959edf6486"
+   ],
+   "listFp": "a9e80e8204a04029886e28327c4a7b9b90106db5de4e46b5c613236c78906538",
+   "rulesFp": "013a0cbdad2c0fa2f6c55270c06dc468698fb67198cfb86520a911f03a51427c",
+   "seed": "af9b39940fe05be971d2f6884807ffc35212786bf6742ddec9857b0bcfb8e5a4",
+   "result": [
+    3,
+    2
    ]
   }
  ],

@@ -33,6 +33,42 @@ foreach ( $v['rules'] as $i => $t ) {
 foreach ( $v['entryHash'] as $i => $t ) {
 	check( "entryHash #{$i}", lunaspin_entry_hash( $t['salt'], $t['name'] ), $t['hash'] );
 }
+foreach ( $v['grouped'] as $i => $t ) {
+	$names = $t['names'];
+	$salts = $t['salts'];
+	if ( null === $names ) {
+		$names = array();
+		$salts = array();
+		for ( $k = 0; $k < $t['count']; $k++ ) {
+			$names[] = '@member' . $k;
+			$salts[] = substr( hash( 'sha256', 'entry-' . $k ), 0, 32 );
+		}
+	}
+	$bytes = lunaspin_entry_bytes( $names, $salts );
+	if ( null !== $t['entries'] ) {
+		check( "grouped #{$i} entries", str_split( bin2hex( $bytes ), 64 ), $t['entries'] );
+	}
+	check( "grouped #{$i} groups", lunaspin_groups_of( $bytes, $t['group'] ), $t['groups'] );
+	check( "grouped #{$i} list", lunaspin_list_commitment( lunaspin_grouped_items( $t['count'], $t['groups'] ) ), $t['listFp'] );
+	$lock = lunaspin_lock_spin( array( 'names' => $names, 'rules' => array( 'mode' => 'pick', 'list' => 'private', 'group' => $t['group'], 'title' => '' ), 'salt' => str_repeat( '00', 32 ), 'entrySalts' => $salts ) );
+	check( "grouped #{$i} lock, hex salts", $lock['listFp'], $t['listFp'] );
+	$lock2 = lunaspin_lock_spin( array( 'names' => $names, 'rules' => array( 'mode' => 'pick', 'list' => 'private', 'group' => $t['group'], 'title' => '' ), 'salt' => str_repeat( '00', 32 ), 'entrySalts' => hex2bin( implode( '', $salts ) ) ) );
+	check( "grouped #{$i} lock, packed salts", $lock2['seed'], $lock['seed'] );
+	$me   = $t['count'] - 1; // the last entry, in the last (often short) group
+	$g    = intdiv( $me, $t['group'] );
+	$part = str_split( bin2hex( substr( $lock['entries'], 32 * $g * $t['group'], 32 * $t['group'] ) ), 64 );
+	check( "grouped #{$i} an entrant is found", lunaspin_entry_in_group( $t['group'], $t['count'], $t['groups'], $me, $part, $salts[ $me ], $names[ $me ] ), true );
+	check( "grouped #{$i} a wrong name isn't", lunaspin_entry_in_group( $t['group'], $t['count'], $t['groups'], $me, $part, $salts[ $me ], $names[0] ), false );
+	check( "grouped #{$i} a wrong place isn't", lunaspin_entry_in_group( $t['group'], $t['count'], $t['groups'], $me - 1, $part, $salts[ $me ], $names[ $me ] ), false );
+}
+foreach ( array( array( 'mode' => 'pick', 'list' => 'public', 'group' => 1000 ), array( 'mode' => 'pick', 'list' => 'private', 'group' => 1 ), array( 'mode' => 'pick', 'list' => 'private', 'group' => 65537 ), array( 'mode' => 'pick', 'list' => 'private', 'group' => '1000' ) ) as $bad ) {
+	try {
+		lunaspin_check_rules( $bad );
+		check( 'refuses ' . json_encode( $bad ), 'accepted', 'refused' );
+	} catch ( LunaSpin_Error $e ) {
+		$pass++;
+	}
+}
 foreach ( $v['words'] as $i => $t ) {
 	check( "randomWord #{$i}", bin2hex( lunaspin_random_word( hex2bin( $t['output'] ), $t['index'] ) ), $t['word'] );
 }

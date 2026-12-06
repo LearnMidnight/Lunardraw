@@ -3,8 +3,9 @@
  *
  * Everything a spin's certificate depends on, in one small file that runs the
  * same in a browser and in Node: tidying names, the list and rules
- * fingerprints, the seed sent to Nightcast, private-list entry hashes, and
- * turning the oracle's output into a result.
+ * fingerprints, the seed sent to Nightcast, private-list entry hashes (and
+ * their groups, for a big private list), and turning the oracle's output into
+ * a result.
  *
  * The picking rules are exactly Nightcast's (@nightcast/sdk `pick`,
  * `pickMany`, `shuffle`, `listCommitment`, and the contract's `randomWord`),
@@ -32,6 +33,14 @@ export const MAX_WINNERS = 100;
 export const MAX_TEAMS = 50;
 export const MODES = ['pick', 'pick-many', 'shuffle', 'teams'];
 export const LISTS = ['public', 'private'];
+/**
+ * A big private list is fingerprinted in groups of entries, so one entry can be
+ * checked from its own group (32 kB at 1,000) without the whole list (32 MB at
+ * a million). LunaSpin uses 1,000; a spin's rules say the size it used.
+ */
+export const GROUP = 1000;
+export const MIN_GROUP = 2;
+export const MAX_GROUP = 65536;
 
 const enc = new TextEncoder();
 
@@ -129,15 +138,18 @@ export const listCommitment = (items) => {
 
 /**
  * The rules as text, in a fixed order, so their fingerprint is the same
- * everywhere. `{ mode, count, teams, list, title }`; count only for pick-many,
- * teams only for teams.
+ * everywhere. `{ mode, count, teams, list, group, title }`; count only for
+ * pick-many, teams only for teams, group only for a private list fingerprinted
+ * in groups.
  */
 export const rulesList = (rules) => {
   const r = checkRules(rules);
   const out = ['lunaspin:rules:v1', `mode=${r.mode}`];
   if (r.mode === 'pick-many') out.push(`count=${r.count}`);
   if (r.mode === 'teams') out.push(`teams=${r.teams}`);
-  out.push(`list=${r.list}`, `title=${r.title}`);
+  out.push(`list=${r.list}`);
+  if (r.group) out.push(`group=${r.group}`);
+  out.push(`title=${r.title}`);
   return out;
 };
 
@@ -161,6 +173,12 @@ export const checkRules = (rules) => {
     if (!Number.isSafeInteger(t) || t < 2 || t > MAX_TEAMS) throw new LunaSpinError('bad_teams', `teams must be 2 to ${MAX_TEAMS}`);
     r.teams = t;
   }
+  if (rules?.group !== undefined && rules.group !== null) {
+    const g = rules.group;
+    if (list !== 'private') throw new LunaSpinError('bad_group', 'only a private list is fingerprinted in groups');
+    if (!Number.isSafeInteger(g) || g < MIN_GROUP || g > MAX_GROUP) throw new LunaSpinError('bad_group', `a group is ${MIN_GROUP} to ${MAX_GROUP} entries`);
+    r.group = g;
+  }
   return r;
 };
 
@@ -171,14 +189,83 @@ export const rulesCommitment = (rules) => listCommitment(rulesList(rules));
  * entry's own 16-byte salt, the name's length (4-byte big-endian) and its
  * UTF-8 bytes.
  */
-export const entryHash = (saltHex, name) => {
+export const entryHash = (saltHex, name) => toHex(entryHashBytes(fromHex(saltHex, 16), name));
+
+const ENTRY_DOMAIN = pad32('lunaspin:entry:v1');
+const GROUP_DOMAIN = pad32('lunaspin:group:v1');
+
+/** entryHash on bytes: the 16-byte salt in, the 32-byte hash out. */
+export const entryHashBytes = (salt, name) => {
+  if (!(salt instanceof Uint8Array) || salt.length !== 16) throw new LunaSpinError('bad_salts', 'an entry salt is 16 bytes');
   const b = enc.encode(name);
-  return sha256Hex(pad32('lunaspin:entry:v1'), fromHex(saltHex, 16), u32be(b.length), b);
+  return sha256.create().update(ENTRY_DOMAIN).update(salt).update(u32be(b.length)).update(b).digest();
+};
+
+/**
+ * Every entry hash of a private list as one run of bytes (32 each, in list
+ * order). entrySalts: one hex salt per entry, or one Uint8Array holding the
+ * salts end to end (16 bytes each), which is lighter for a very big list.
+ */
+export const entryBytes = (names, entrySalts) => {
+  const packed = entrySalts instanceof Uint8Array;
+  if (packed ? entrySalts.length !== 16 * names.length : !Array.isArray(entrySalts) || entrySalts.length !== names.length) throw new LunaSpinError('bad_salts', 'one salt per entry');
+  const out = new Uint8Array(32 * names.length);
+  for (let i = 0; i < names.length; i++) {
+    out.set(entryHashBytes(packed ? entrySalts.subarray(16 * i, 16 * i + 16) : fromHex(entrySalts[i], 16), names[i]), 32 * i);
+  }
+  return out;
+};
+
+/** How many groups a list of `count` entries makes, and how many entries group g (0-based) holds: `group`, or what is left in the last one. */
+export const groupCount = (count, group) => Math.ceil(count / group);
+export const groupSize = (count, group, g) => Math.max(0, Math.min(group, count - g * group));
+
+/**
+ * A group's hash: SHA-256 of pad32("lunaspin:group:v1"), how many entries it
+ * holds (4-byte big-endian), then their entry hashes (32 bytes each, in
+ * order). `hashes`: the bytes, or a list of hex.
+ */
+export const groupHash = (hashes) => {
+  const b = hashes instanceof Uint8Array ? hashes : concat(...hashes.map((h) => fromHex(h, 32)));
+  if (b.length === 0 || b.length % 32 !== 0) throw new LunaSpinError('bad_group', 'a group is one or more 32-byte entry hashes');
+  return toHex(sha256.create().update(GROUP_DOMAIN).update(u32be(b.length / 32)).update(b).digest());
+};
+
+/** The group hashes (hex) of a run of entry hashes, `group` entries to a group. */
+export const groupsOf = (bytes, group) => {
+  if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length % 32 !== 0) throw new LunaSpinError('bad_group', 'entry hashes are 32 bytes each');
+  const out = [];
+  for (let o = 0; o < bytes.length; o += 32 * group) out.push(groupHash(bytes.subarray(o, Math.min(bytes.length, o + 32 * group))));
+  return out;
+};
+
+/**
+ * A grouped private list as fingerprinted: a heading, the entry count, then
+ * each group's hash (hex). The list fingerprint is `listCommitment` of these,
+ * so it fixes the count and every group, and through them every entry.
+ */
+export const groupedItems = (count, groups) => ['lunaspin:groups:v1', `n=${count}`, ...groups];
+
+/**
+ * Is this name, with this salt, entry `index` (0-based) of a grouped private
+ * list? `entries` are the hashes of the group that position falls in (hex),
+ * `groups` the list's group hashes. Checks the group against its hash and the
+ * entry against its place; pair it with `listCommitment(groupedItems(count,
+ * groups))` equal to the certificate's list fingerprint.
+ */
+export const entryInGroup = ({ group, count, groups, index, entries, salt, name }) => {
+  const g = Math.floor(index / group);
+  return Number.isSafeInteger(index) && index >= 0 && index < count
+    && Array.isArray(groups) && groups.length === groupCount(count, group)
+    && Array.isArray(entries) && entries.length === groupSize(count, group, g)
+    && groupHash(entries) === groups[g]
+    && entryHash(salt, name) === entries[index % group];
 };
 
 /**
  * The list as fingerprinted: the names themselves for a public list, their
- * entry hashes (hex) for a private one.
+ * entry hashes (hex) for a private one. (A private list in groups is
+ * fingerprinted through `groupedItems`: see lockSpin.)
  */
 export const listItems = (names, list, entrySalts) => {
   if (list !== 'private') return names;
@@ -199,9 +286,17 @@ export const lockSpin = ({ names, rules, salt, entrySalts }) => {
   const r = checkRules(rules);
   if (r.mode === 'teams' && r.teams > names.length) throw new LunaSpinError('bad_teams', 'more teams than entries');
   if ((r.mode === 'shuffle' || r.mode === 'teams') && names.length > MAX_ORDERED) throw new LunaSpinError('too_many', `shuffle and teams take at most ${MAX_ORDERED.toLocaleString('en-AU')} entries`);
+  const rulesFp = rulesCommitment(r);
+  if (r.group) {
+    // a private list in groups: `entries` are the entry hashes (bytes, 32 each), `groups` their group hashes
+    const entries = entryBytes(names, entrySalts);
+    const groups = groupsOf(entries, r.group);
+    const items = groupedItems(names.length, groups);
+    const fp = listCommitment(items);
+    return { rules: r, items, listFp: fp, rulesFp, seed: spinSeed(fp, rulesFp, salt), groups, entries };
+  }
   const items = listItems(names, r.list, entrySalts);
   const listFp = listCommitment(items);
-  const rulesFp = rulesCommitment(r);
   return { rules: r, items, listFp, rulesFp, seed: spinSeed(listFp, rulesFp, salt) };
 };
 
@@ -311,24 +406,35 @@ export const saltFromReceipt = (code) => {
  *
  * proof: { format, tag, seed, salt, rules, names | entries, output, result }
  *   public list: names (all of them);
- *   private list: entries (the hashes) and winners [{ index, name, salt }].
+ *   private list: entries (the hashes) and winners [{ index, name, salt }];
+ *   private list in groups (rules.group): count, groups (the group hashes),
+ *     winners, and opened { groupNumber: [that group's entry hashes] } for
+ *     each group a winner is in.
  */
 export const checkProof = (proof) => {
   const r = checkRules(proof.rules);
-  const items = r.list === 'private' ? proof.entries : proof.names;
+  const count = Number(proof.count);
+  if (r.group && !(Number.isSafeInteger(count) && count >= MIN_ENTRIES && count <= MAX_ENTRIES && Array.isArray(proof.groups) && proof.groups.length === groupCount(count, r.group))) {
+    throw new LunaSpinError('bad_proof', 'the proof has no entry count, or its groups do not fit it');
+  }
+  const items = r.group ? groupedItems(count, proof.groups) : r.list === 'private' ? proof.entries : proof.names;
   if (!Array.isArray(items)) throw new LunaSpinError('bad_proof', 'the proof has no list');
+  const n = r.group ? count : items.length;
   const listFp = listCommitment(items);
   const rulesFp = rulesCommitment(r);
   const seed = spinSeed(listFp, rulesFp, proof.salt);
   const locked = seed === String(proof.seed).toLowerCase() && proof.tag === TAG;
-  const indexes = resultIndexes(proof.output, r, items.length);
+  const indexes = resultIndexes(proof.output, r, n);
   const claimed = (proof.result ?? []).map(Number);
   let follows = indexes.length === claimed.length && indexes.every((v, i) => v === claimed[i]);
   if (r.list === 'private') {
     const byIndex = new Map((proof.winners ?? []).map((w) => [Number(w.index), w]));
+    const opened = proof.opened ?? {};
     follows = follows && indexes.every((i) => {
       const w = byIndex.get(i);
-      return w && entryHash(w.salt, w.name) === items[i];
+      if (!w || typeof w.salt !== 'string' || typeof w.name !== 'string') return false;
+      if (!r.group) return entryHash(w.salt, w.name) === items[i];
+      return entryInGroup({ group: r.group, count, groups: proof.groups, index: i, entries: opened[Math.floor(i / r.group)], salt: w.salt, name: w.name });
     });
   }
   return { locked, follows, listFp, rulesFp, seed, indexes };
