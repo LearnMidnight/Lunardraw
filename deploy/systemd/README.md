@@ -69,6 +69,51 @@ Don't restart `lunardraw-keeper` or `lunardraw-oracle` while Starfall is
 running: `restart` starts a disabled unit, and its conflict rule then stops
 the Starfall twin.
 
+## A node and indexer of your own (instead of Blockfrost)
+
+Blockfrost closes Midnight Preprod on 30 December 2026. Every service here reads
+the chain through Nightcast's code, which takes four settings to use another
+node and indexer (Nightcast #115):
+
+| Setting | What it names |
+|---|---|
+| `NIGHTCAST_NODE_URL` | the node's RPC over HTTP, for example `http://100.74.218.21:9944` |
+| `NIGHTCAST_NODE_WS` | the same over WebSocket, `ws://100.74.218.21:9944` |
+| `NIGHTCAST_INDEXER_URL` | the indexer's GraphQL, `http://100.74.218.21:8088/api/v4/graphql` |
+| `NIGHTCAST_INDEXER_WS` | its WebSocket, `ws://100.74.218.21:8088/api/v4/graphql/ws` |
+
+With all four set, no Blockfrost project id is needed, Blockfrost's request
+gate is skipped, and the Starfall oracles look every 5 s instead of once a
+minute (nothing is metered). Unset, or `blockfrost`, means Blockfrost as before.
+
+Switch one service at a time with a drop-in, so the unit file itself stays as it is:
+
+```bash
+mkdir -p /etc/systemd/system/lunardraw-starfall-v2-oracle.service.d
+cat > /etc/systemd/system/lunardraw-starfall-v2-oracle.service.d/own-node.conf <<'EOF'
+[Service]
+Environment=NIGHTCAST_NODE_URL=http://100.74.218.21:9944
+Environment=NIGHTCAST_NODE_WS=ws://100.74.218.21:9944
+Environment=NIGHTCAST_INDEXER_URL=http://100.74.218.21:8088/api/v4/graphql
+Environment=NIGHTCAST_INDEXER_WS=ws://100.74.218.21:8088/api/v4/graphql/ws
+EOF
+systemctl daemon-reload && systemctl restart lunardraw-starfall-v2-oracle
+journalctl -u lunardraw-starfall-v2-oracle -f    # "Using the indexer at http://100.74.218.21:8088/…"
+```
+
+Before you switch:
+
+- **The indexer must be at the chain's tip**, and the node too.
+- **A wallet syncs from the start against another indexer.** A saved wallet
+  state is a position in one indexer's numbering of events, so with another
+  indexer the file name carries its mark (`preprod-at-<8 hex>-…`) and nothing
+  saved from Blockfrost is resumed. The first opening takes as long as a new
+  wallet's (on Preprod about an hour, more without the shipped DUST start,
+  which is in Blockfrost's numbering and isn't used here). Allow for it: switch
+  a service well away from 20:00 Brisbane, and the keeper last.
+- The Blockfrost state stays where it was, so going back is quick: remove the
+  drop-in, `systemctl daemon-reload`, restart the service.
+
 ## Agents
 
 `lunardraw-agent@<name>` runs a Starfall agent (`./lunardraw starfall agent`): a

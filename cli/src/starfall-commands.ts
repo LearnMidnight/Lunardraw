@@ -16,7 +16,7 @@ import { buildStarfallFeed, DerivedSeeds, DrawOracle, every, isStaleDustProof, m
 import { declareFeesAtDustTime, type DustTimeWallet } from './dust-time.js';
 import { DustMeter, meterDustFees } from './dust-meter.js';
 import { withFreshFees } from './fresh-fees.js';
-import { BLOCKFROST, compilerInfo, decodedPublicData, localFingerprints, NETWORKS, type Session, walletAddress, walletBalances } from '@nightcast/deploy';
+import { blockfrostServes, compilerInfo, decodedPublicData, localFingerprints, NETWORKS, type Session, walletAddress, walletBalances } from '@nightcast/deploy';
 import { openWallet } from './wallet-lock.js';
 import { statusWriter } from './status-file.js';
 import { buyerProviders, buyWithRetry, proverArg } from './buyer.js';
@@ -700,8 +700,9 @@ export const starfall = async (argv: string[]): Promise<number> => {
           const joined = await joinStarfall(providers, record.contractAddress, { oracleSecretKey: sk });
           const chain = new MidnightStarfallChain(joined, decodedPublicData(providers.publicDataProvider), providers.privateStateProvider, record.contractAddress);
           // A draw needs its answer once a day. Every look is a Blockfrost request on Preprod (15,500 a day at
-          // 5 s): look once a minute there, and every 5 s while a draw is waiting for its answer.
-          const pollMs = BLOCKFROST[network] ? 60_000 : 5_000;
+          // 5 s): look once a minute there, and every 5 s while a draw is waiting for its answer. With an
+          // indexer of our own (NIGHTCAST_INDEXER_URL), nothing is metered: every 5 s.
+          const pollMs = blockfrostServes(network).indexer ? 60_000 : 5_000;
           const oracle = new DrawOracle({ chain, publicKey: pk, logger: session.logger, pollMs, busyPollMs: 5_000 });
           oracle.start();
           session.logger.info(
