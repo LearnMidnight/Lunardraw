@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 import { encodeContractAddress } from '@midnight-ntwrk/compact-runtime';
 import { unshieldedToken } from '@midnight-ntwrk/midnight-js-protocol/v9';
 import { DerivedSeeds, DrawOracle, every, PurchaseLog, STARFALL_DAILY, StarfallKeeper, type StarfallView, StepTimes, writeFeed, buildStarfallFeed, woundDown } from '@lunardraw/keeper';
-import { BLOCKFROST, type Session } from '@nightcast/deploy';
+import { blockfrostServes, type Session } from '@nightcast/deploy';
 import {
   forceExit,
   hex,
@@ -239,7 +239,8 @@ export const starfallV2 = async (argv: string[]): Promise<number> => {
             chain,
             seeds,
             // Every look is a Blockfrost request on Preprod: once a minute there (a step is due at most every few hours).
-            pollMs: BLOCKFROST[network] ? 60_000 : undefined,
+            // With an indexer of our own (NIGHTCAST_INDEXER_URL) nothing is metered, so the keeper's own pace.
+            pollMs: blockfrostServes(network).indexer ? 60_000 : undefined,
             settlementSecret: settlement.sk,
             pure: v2Pure(v2.G),
             schedule,
@@ -343,8 +344,8 @@ export const starfallV2 = async (argv: string[]): Promise<number> => {
           const base = { oracleSecretKey: sk };
           const joined = await joinStarfallV2(providers, v2, record.contractAddress, base);
           const chain = new MidnightStarfallV2Chain(v2, joined, providers.publicDataProvider, providers.privateStateProvider as never, record.contractAddress, base);
-          // A draw needs its answer once a day: look once a minute where reads are metered (Blockfrost), every 5 s while one waits.
-          const pollMs = BLOCKFROST[network] ? 60_000 : 5_000;
+          // A draw needs its answer once a day: look once a minute where reads are metered (Blockfrost's indexer), every 5 s while one waits.
+          const pollMs = blockfrostServes(network).indexer ? 60_000 : 5_000;
           const oracle = new DrawOracle({ chain, publicKey: pk, logger: session.logger, pollMs, busyPollMs: 5_000 });
           oracle.start();
           session.logger.info(`Starfall v2 draw oracle running for ${record.contractAddress}; looking every ${pollMs / 1000} s.`);
