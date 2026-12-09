@@ -146,6 +146,7 @@ when Starfall needs a person:
 | A draw voided | each one, once, with the reason |
 | The site feed is stale, the disk nearly full | no new feed for 10 minutes; under 10% or 5 GB free |
 | A health endpoint isn't well (`--health`) | it doesn't answer, isn't `ok`, or says `canRequest: false`: the private Nightcast MCP server LunaSpin's spins go through |
+| Our own node or indexer (`--own-node`, `--own-indexer`) | the node (the Optiplex, over Tailscale) doesn't answer (a power cut or the home internet), has no peers, or takes no new block for 15 minutes; the indexer doesn't answer, or stands still for 30 minutes while the node is ahead of it. The daily summary gives both blocks |
 
 A problem is emailed once it has been seen on two runs in a row (so a service
 that restarts itself doesn't page anyone), reminded every 6 hours while it
