@@ -14,6 +14,10 @@
 # when they're stuck it names nightcast-mcp or nightcast-oracle, and the monitor restarts that one
 # (--may-restart), at most every 20 minutes, with a notice by email. Added after 29 Nov 2026, when both
 # services sat stuck for hours without crashing.
+# --own-node / --own-indexer: our own Midnight node and indexer on the Optiplex at home, over Tailscale
+# (added 9 Dec 2026, before the services move off Blockfrost): an email when the machine stops answering
+# (a power cut, the home internet), the node has no peers or takes no new block for 15 minutes, or the
+# indexer stops while the node is ahead of it.
 [Unit]
 Description=Lunardraw monitor (email alerts)
 After=network-online.target
@@ -33,6 +37,8 @@ ExecStart=/root/Lunardraw-agents/lunardraw monitor \
   --health nightcast-mcp=http://127.0.0.1:6350/health,lunaspin=https://lunardraw.io/wp-json/lunardraw/v1/lunaspin/health \
   --may-restart nightcast-mcp,nightcast-oracle \
   --nightcast-status /root/lunardraw-status/nightcast-oracle.json \
+  --own-node http://100.74.218.21:9944 \
+  --own-indexer http://100.74.218.21:8088/api/v4/graphql \
   --from "Lunardraw alerts <alerts@lunardraw.io>" \
   --to ops@lunardraw.io \
   --mail-key /root/.lunardraw-mail \

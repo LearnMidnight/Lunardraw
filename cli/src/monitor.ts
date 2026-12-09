@@ -25,6 +25,7 @@
 import type { StarfallFeed } from '@lunardraw/keeper';
 import type { ServiceStatus } from './status-file.js';
 import { type NightcastInput, nightcastAlerts, nightcastDigest } from './monitor-nightcast.js';
+import { type OwnNodeInput, type OwnNodeTrack, ownNodeAlerts, ownNodeDigest } from './monitor-own-node.js';
 
 export type Unit = { name: string; active: string; sub: string; restarts: number };
 
@@ -71,6 +72,8 @@ export type Inputs = {
   health?: HealthInput[];
   /** Nightcast's oracle status file and LunaSpin's soak log (`--nightcast-status`, `--soak-log`). */
   nightcast?: NightcastInput;
+  /** Our own node and indexer (`--own-node`, `--own-indexer`): what they answered this run. */
+  ownNode?: OwnNodeInput;
 };
 
 /** What one health endpoint answered: `{ ok, canRequest?, ... }` (Nightcast's MCP server), or why it didn't. */
@@ -160,6 +163,8 @@ export type MonitorState = {
   digestDate?: string;
   /** When the monitor last restarted each unit itself (`--may-restart`), so it waits before doing it again. */
   autoRestarts?: Record<string, number>;
+  /** Our own node's and indexer's last block and when it last moved (`--own-node`). */
+  ownNode?: OwnNodeTrack;
   lastRunAt?: number;
 };
 
@@ -419,6 +424,7 @@ export const evaluate = (inp: Inputs, state: MonitorState, cfg: MonitorConfig = 
     const unit = inp.units.find((u) => u.name === 'nightcast-oracle');
     out.push(...nightcastAlerts({ ...inp.nightcast, oracleActive: unit ? unit.active === 'active' : undefined }, now));
   }
+  if (inp.ownNode) out.push(...ownNodeAlerts(inp.ownNode, state.ownNode ?? {}, now));
   return out;
 };
 
@@ -673,6 +679,7 @@ export const digest = (inp: Inputs, state: MonitorState, cfg: MonitorConfig = DE
   if (inp.feed) draws(inp.feed, 'DRAWS (last 24 h)');
   for (const g of inp.games ?? []) if (g.feed) draws(g.feed, `${g.title.toUpperCase()} DRAWS (last 24 h)`);
   if (inp.nightcast) lines.push(...nightcastDigest(inp.nightcast, inp.now));
+  if (inp.ownNode) lines.push(...ownNodeDigest(inp.ownNode, state.ownNode ?? {}));
   if (inp.disk) lines.push('', `DISK  ${(inp.disk.free / 2 ** 30).toFixed(0)} GB free of ${(inp.disk.total / 2 ** 30).toFixed(0)} GB`);
   const open = openProblems(state);
   lines.push('', open.length ? `OPEN PROBLEMS\n${open.map((r) => `  • ${r.title}`).join('\n')}` : 'No open problems.');
