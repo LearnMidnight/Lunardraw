@@ -1,0 +1,54 @@
+name: LunaSpin private entry
+
+on:
+  push:
+    branches: [main]
+    paths: ['lunaspin-entry/**', '.github/workflows/lunaspin-entry.yml']
+  pull_request:
+    paths: ['lunaspin-entry/**', '.github/workflows/lunaspin-entry.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The same compiler as the main CI (Midnight's support matrix for Preprod).
+  COMPACT_TOOLCHAIN: 0.31.1
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: lunaspin-entry
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+
+      - name: Install Compact toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf https://github.com/midnightntwrk/compact/releases/latest/download/compact-installer.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Select compiler ${{ env.COMPACT_TOOLCHAIN }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          compact update "$COMPACT_TOOLCHAIN"
+          compact compile --version
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Compile the contract
+        run: npm run compact
+
+      - name: Test (the fingerprints, the sealed address, and the contract in memory)
+        run: |
+          test -f src/managed/entry/contract/index.js || { echo "::error title=LunaSpin entry::the contract did not compile"; exit 1; }
+          npm test
+          npm test 2>&1 | grep -q '# SKIP' && { echo "::error title=LunaSpin entry::the contract tests were skipped"; exit 1; } || true

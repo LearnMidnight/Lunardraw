@@ -1,0 +1,23 @@
+{
+  "name": "@lunardraw/lunaspin-entry",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LunaSpin private entry: enter a giveaway on Midnight without giving anyone your details (a pass, a nullifier per giveaway, a ticket), plus the prize address sealed for the host.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./keys": "./src/keys.mjs",
+    "./witnesses": "./src/witnesses.mjs"
+  },
+  "scripts": {
+    "compact": "compact compile --skip-zk src/entry.compact src/managed/entry",
+    "compact:keys": "compact compile src/entry.compact src/managed/entry",
+    "test": "node --test test/keys.test.mjs test/entry.test.mjs"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.16.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
