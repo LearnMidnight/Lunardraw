@@ -1,0 +1,83 @@
+name: LunaSpin private entry keys
+
+# The full build of the private-entry contract: its proving and verifier keys (what a real Midnight
+# transaction is proved with), not the quick --skip-zk build the other job checks. Run it by hand
+# (Actions → "LunaSpin private entry keys" → Run workflow); it also runs when the contract changes
+# on main. The keys are kept as a download for 30 days, for deploying the contract on Preprod.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['lunaspin-entry/src/entry.compact', 'lunaspin-entry/package-lock.json', '.github/workflows/lunaspin-entry-keys.yml']
+
+permissions:
+  contents: read
+
+env:
+  # The same compiler as the main CI (Midnight's support matrix for Preprod).
+  COMPACT_TOOLCHAIN: 0.31.1
+
+jobs:
+  keys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: lunaspin-entry
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+
+      - name: Install Compact toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf https://github.com/midnightntwrk/compact/releases/latest/download/compact-installer.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Select compiler ${{ env.COMPACT_TOOLCHAIN }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          compact update "$COMPACT_TOOLCHAIN"
+          compact compile --version
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Compile with proving keys
+        shell: bash
+        run: |
+          start=$SECONDS
+          npm run compact:keys > keys.log 2>&1 || { tail -c 3000 keys.log; exit 1; }
+          echo "::notice title=keys::built in $((SECONDS - start))s"
+          n=0
+          for f in src/managed/entry/keys/*.prover; do
+            c=$(basename "$f" .prover)
+            p=$(stat -c %s "$f"); v=$(stat -c %s "src/managed/entry/keys/$c.verifier")
+            echo "::notice title=circuit $c::prover key $((p / 1024)) KiB, verifier key $v bytes"
+            n=$((n + 1))
+          done
+          # every circuit that changes the ledger needs its keys (addPass, closeGiveaway, enter)
+          for c in addPass closeGiveaway enter; do
+            test -s "src/managed/entry/keys/$c.prover" && test -s "src/managed/entry/keys/$c.verifier" || { echo "::error title=keys::no keys for $c"; exit 1; }
+          done
+          (cd src/managed/entry && find keys zkir -type f | sort | xargs sha256sum > keys-sha256.txt)
+          echo "::notice title=keys::$n circuits; checksums in keys-sha256.txt"
+
+      - name: Test the keyed build (the contract in memory, and the browser bundle)
+        run: |
+          npm run build
+          npm test
+          npm test 2>&1 | grep -q '# SKIP' && { echo "::error title=LunaSpin entry::some tests were skipped"; exit 1; } || true
+
+      - name: Keep the keys
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lunaspin-entry-keys
+          path: |
+            lunaspin-entry/src/managed/entry/
+            lunaspin-entry/dist/
+          if-no-files-found: error
+          retention-days: 30
