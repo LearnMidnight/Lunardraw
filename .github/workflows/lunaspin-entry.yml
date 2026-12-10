@@ -47,8 +47,21 @@ jobs:
       - name: Compile the contract
         run: npm run compact
 
-      - name: Test (the fingerprints, the sealed address, and the contract in memory)
+      - name: Build the browser bundle (dist/lunaspin-entry.js + .wasm, for LunaSpin's test page)
+        run: |
+          npm run build
+          echo "::notice title=browser bundle::$(( $(stat -c %s dist/lunaspin-entry.js) / 1024 )) KiB of script, $(( $(stat -c %s dist/lunaspin-entry.wasm) / 1024 )) KiB of WebAssembly"
+
+      - name: Test (the fingerprints, the sealed address, the contract in memory, and the bundle)
         run: |
           test -f src/managed/entry/contract/index.js || { echo "::error title=LunaSpin entry::the contract did not compile"; exit 1; }
           npm test
-          npm test 2>&1 | grep -q '# SKIP' && { echo "::error title=LunaSpin entry::the contract tests were skipped"; exit 1; } || true
+          npm test 2>&1 | grep -q '# SKIP' && { echo "::error title=LunaSpin entry::some tests were skipped"; exit 1; } || true
+
+      - name: Keep the bundle (for the test page)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lunaspin-entry-browser
+          path: lunaspin-entry/dist/
+          if-no-files-found: error
+          retention-days: 14

@@ -157,3 +157,4 @@ reports/
 
 # LunaSpin private entry: compiler output
 lunaspin-entry/src/managed/
+lunaspin-entry/dist/

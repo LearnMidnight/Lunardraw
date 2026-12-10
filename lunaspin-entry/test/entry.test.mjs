@@ -4,34 +4,16 @@ import { strict as assert } from 'node:assert';
 import { existsSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import { giveawayIdOf, issuerCommitmentOf, nullifierOf, passLeafOf, randomSecret, ticketOf } from '../src/keys.mjs';
-import { entryWitnesses } from '../src/witnesses.mjs';
+import { Practice } from '../src/practice.mjs';
 
 const compiled = existsSync(new URL('../src/managed/entry/contract/index.js', import.meta.url));
 const rt = compiled ? await import('@midnight-ntwrk/compact-runtime') : null;
 const C = compiled ? await import('../src/managed/entry/contract/index.js') : null;
-const COIN_PUBLIC_KEY = '0'.repeat(64);
-
-class Sim {
+// the same in-memory contract the browser's practice mode uses
+class Sim extends Practice {
   constructor(issuerSecret) {
-    this.contract = new C.Contract(entryWitnesses);
-    this.address = rt.sampleContractAddress();
-    this.issuer = { issuerSecret };
-    const out = this.contract.initialState(rt.createConstructorContext({}, COIN_PUBLIC_KEY), C.pureCircuits.issuerCommitmentOf(issuerSecret));
-    this.state = out.currentContractState;
+    super(rt, C, issuerSecret);
   }
-  ledger() {
-    const s = this.state;
-    return C.ledger('data' in s ? s.data : s);
-  }
-  run(privateState, call) {
-    const ctx = rt.createCircuitContext(this.address, COIN_PUBLIC_KEY, this.state, privateState, undefined, undefined, 1_800_000_000);
-    const out = call(ctx);
-    this.state = out.context.currentQueryContext.state;
-    return out.result;
-  }
-  addPass(leaf, as = this.issuer) { return this.run(as, (ctx) => this.contract.impureCircuits.addPass(ctx, leaf)); }
-  close(g, as = this.issuer) { return this.run(as, (ctx) => this.contract.impureCircuits.closeGiveaway(ctx, g)); }
-  enter(passSecret, g, ticket, extra = {}) { return this.run({ passSecret, ...extra }, (ctx) => this.contract.impureCircuits.enter(ctx, g, ticket)); }
 }
 
 describe('private entry contract', { skip: compiled ? false : 'not compiled (npm run compact)' }, () => {

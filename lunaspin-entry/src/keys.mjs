@@ -10,7 +10,12 @@
 // ECDH on P-256 with a fresh key for each sealing, HKDF-SHA-256, then AES-256-GCM, all through the
 // Web Crypto API (no libraries). LunaSpin stores and passes on the sealed text and can't read it.
 
-const subtle = globalThis.crypto.subtle;
+import { sha256 as nobleSha256 } from '@noble/hashes/sha2.js';
+
+// Web Crypto exists only on https pages and localhost. On a plain-http test site (a Local
+// WordPress), the fingerprints fall back to @noble/hashes' SHA-256 (the same hash). The sealed
+// address needs Web Crypto and says so.
+const subtle = globalThis.crypto?.subtle;
 const enc = new TextEncoder();
 
 /** pad(32, s): s's UTF-8 bytes, then zeros (as Compact's pad). */
@@ -38,7 +43,8 @@ function bytes32(b, what) {
 }
 
 async function sha256(...parts) {
-  return new Uint8Array(await subtle.digest('SHA-256', concat(...parts)));
+  const data = concat(...parts);
+  return subtle ? new Uint8Array(await subtle.digest('SHA-256', data)) : nobleSha256(data);
 }
 
 /** A fresh 32-byte secret (a pass, a ticket, the issuer). */
@@ -71,6 +77,12 @@ export function fromHex(h) {
 
 // ---------------------------------------------------------------- the sealed prize address
 
+/** Web Crypto, or a clear error: the sealed address can't be made on a plain-http page. */
+function webCrypto() {
+  if (!subtle) throw new Error('The sealed address needs Web Crypto: open this page over https (or on localhost).');
+  return subtle;
+}
+
 const b64u = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const EC = { name: 'ECDH', namedCurve: 'P-256' };
@@ -78,14 +90,14 @@ const INFO = enc.encode('lunaspin:address:v1');
 
 /** The host's prize key pair, made in the host's browser. The private half never leaves it (keep a backup). */
 export async function generateHostKeys() {
-  const kp = await subtle.generateKey(EC, true, ['deriveBits']);
-  return { publicJwk: await subtle.exportKey('jwk', kp.publicKey), privateJwk: await subtle.exportKey('jwk', kp.privateKey) };
+  const kp = await webCrypto().generateKey(EC, true, ['deriveBits']);
+  return { publicJwk: await webCrypto().exportKey('jwk', kp.publicKey), privateJwk: await webCrypto().exportKey('jwk', kp.privateKey) };
 }
 
 async function aesKey(privateKey, publicKey, salt) {
-  const shared = await subtle.deriveBits({ name: 'ECDH', public: publicKey }, privateKey, 256);
-  const hk = await subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
-  return subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: INFO }, hk, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const shared = await webCrypto().deriveBits({ name: 'ECDH', public: publicKey }, privateKey, 256);
+  const hk = await webCrypto().importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+  return webCrypto().deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: INFO }, hk, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
 /**
@@ -94,13 +106,13 @@ async function aesKey(privateKey, publicKey, salt) {
  * sealed address can't be moved to another giveaway or ticket. Returns a short JSON string.
  */
 export async function sealForHost(hostPublicJwk, text, context = '') {
-  const hostKey = await subtle.importKey('jwk', hostPublicJwk, EC, false, []);
-  const eph = await subtle.generateKey(EC, true, ['deriveBits']);
+  const hostKey = await webCrypto().importKey('jwk', hostPublicJwk, EC, false, []);
+  const eph = await webCrypto().generateKey(EC, true, ['deriveBits']);
   const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const key = await aesKey(eph.privateKey, hostKey, salt);
-  const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(context) }, key, enc.encode(text)));
-  const epk = await subtle.exportKey('jwk', eph.publicKey);
+  const ct = new Uint8Array(await webCrypto().encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(context) }, key, enc.encode(text)));
+  const epk = await webCrypto().exportKey('jwk', eph.publicKey);
   return JSON.stringify({ v: 1, epk: { kty: epk.kty, crv: epk.crv, x: epk.x, y: epk.y }, salt: b64u(salt), iv: b64u(iv), ct: b64u(ct) });
 }
 
@@ -108,9 +120,9 @@ export async function sealForHost(hostPublicJwk, text, context = '') {
 export async function openAsHost(hostPrivateJwk, sealed, context = '') {
   const s = JSON.parse(sealed);
   if (s.v !== 1) throw new Error('unknown sealed address version');
-  const priv = await subtle.importKey('jwk', hostPrivateJwk, EC, false, ['deriveBits']);
-  const epk = await subtle.importKey('jwk', { ...s.epk, ext: true }, EC, false, []);
+  const priv = await webCrypto().importKey('jwk', hostPrivateJwk, EC, false, ['deriveBits']);
+  const epk = await webCrypto().importKey('jwk', { ...s.epk, ext: true }, EC, false, []);
   const key = await aesKey(priv, epk, unb64u(s.salt));
-  const pt = await subtle.decrypt({ name: 'AES-GCM', iv: unb64u(s.iv), additionalData: enc.encode(context) }, key, unb64u(s.ct));
+  const pt = await webCrypto().decrypt({ name: 'AES-GCM', iv: unb64u(s.iv), additionalData: enc.encode(context) }, key, unb64u(s.ct));
   return new TextDecoder().decode(pt);
 }
