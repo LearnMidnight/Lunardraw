@@ -12,9 +12,13 @@
 //    entry records the giveaway, a ticket fingerprint the device made (ticketOf(ticket secret)) and
 //    its place in the order of all entries.
 // 3. LunaSpin closes the giveaway here (no entries after that), seals the giveaway's tickets in
-//    entry order into a LunaSpin list, and Nightcast picks the winners as for any spin.
-// 4. A winner claims by revealing their ticket secret, which shows the ticket is theirs and
-//    nothing else.
+//    entry order into a LunaSpin list, and Nightcast picks the winners as for any spin. LunaSpin
+//    then marks each winning entry here (setWinner), by its nullifier.
+// 4. A winner claims (claim): their device proves it holds the secret behind the winning entry's
+//    ticket, without revealing it, and records the fingerprint of their sealed prize address.
+//    The sealed address itself (encrypted so only the host can open it) goes to the host off
+//    chain; the fingerprint lets the host check that nobody changed it on the way, and that it
+//    came from the winner. One claim per winning entry.
 //
 // What this does not do (v0): passes can't be withdrawn; a pass proves one account, not one
 // human; whoever makes the proof sees the pass secret (for full privacy, the entrant's own device
@@ -46,9 +50,14 @@ export ledger entries: Map<Bytes<32>, Entry>;
 export ledger entryCount: Counter;
 // Giveaways that no longer take entries.
 export ledger closed: Set<Bytes<32>>;
+// Winning entries, by nullifier (set by the issuer after the draw).
+export ledger won: Set<Bytes<32>>;
+// Claims: a winning entry's nullifier -> the fingerprint of its sealed prize address.
+export ledger claims: Map<Bytes<32>, Bytes<32>>;
 
 witness issuerSecret(): Bytes<32>;
 witness passSecret(): Bytes<32>;
+witness ticketSecret(): Bytes<32>;
 // The path from a pass fingerprint to the tree's root (from the device's copy of `passes`).
 witness passPath(leaf: Bytes<32>): MerkleTreePath<20, Bytes<32>>;
 
@@ -105,4 +114,25 @@ export circuit enter(giveaway: Bytes<32>, ticket: Bytes<32>): Bytes<32> {
   entries.insert(n, Entry { giveaway: g, ticket: disclose(ticket), seq: entryCount.read() });
   entryCount.increment(1);
   return n;
+}
+
+// The issuer marks a winning entry, after the giveaway has closed and the draw has picked it.
+export circuit setWinner(entry: Bytes<32>): [] {
+  assertIssuer();
+  const n = disclose(entry);
+  assert(entries.member(n), "no such entry");
+  assert(closed.member(entries.lookup(n).giveaway), "the giveaway isn't closed yet");
+  assert(!won.member(n), "this entry has already been marked as a winner");
+  won.insert(n);
+}
+
+// A winner claims their prize. Their device proves it holds the secret behind the entry's ticket
+// (only the yes/no is disclosed, never the secret) and records `sealed`, the fingerprint of their
+// sealed prize address. Once per winning entry.
+export circuit claim(entry: Bytes<32>, sealed: Bytes<32>): [] {
+  const n = disclose(entry);
+  assert(won.member(n), "this entry didn't win");
+  assert(!claims.member(n), "this prize has already been claimed");
+  assert(disclose(ticketOf(ticketSecret()) == entries.lookup(n).ticket), "that isn't the winning ticket's secret");
+  claims.insert(n, disclose(sealed));
 }

@@ -59,8 +59,8 @@ jobs:
             echo "::notice title=circuit $c::prover key $((p / 1024)) KiB, verifier key $v bytes"
             n=$((n + 1))
           done
-          # every circuit that changes the ledger needs its keys (addPass, closeGiveaway, enter)
-          for c in addPass closeGiveaway enter; do
+          # every circuit that changes the ledger needs its keys
+          for c in addPass closeGiveaway enter setWinner claim; do
             test -s "src/managed/entry/keys/$c.prover" && test -s "src/managed/entry/keys/$c.verifier" || { echo "::error title=keys::no keys for $c"; exit 1; }
           done
           (cd src/managed/entry && find keys zkir -type f | sort | xargs sha256sum > keys-sha256.txt)

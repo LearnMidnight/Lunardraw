@@ -3,8 +3,8 @@ import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import {
-  fromHex, generateHostKeys, giveawayIdOf, issuerCommitmentOf, nullifierOf, openAsHost, pad32, passLeafOf,
-  randomSecret, sealForHost, ticketOf, toHex,
+  _sealing, fromHex, generateHostKeys, giveawayIdOf, issuerCommitmentOf, nullifierOf, openAsHost, pad32, passLeafOf,
+  randomSecret, sealedFingerprintOf, sealForHost, ticketOf, toHex,
 } from '../src/keys.mjs';
 
 const nodeSha = (...parts) => new Uint8Array(createHash('sha256').update(Buffer.concat(parts.map((p) => Buffer.from(p)))).digest());
@@ -73,3 +73,29 @@ test('a sealed address opens only with the host key, unchanged, in its own conte
   // two sealings of the same address look different
   assert.notEqual(await sealForHost(host.publicJwk, address, ctx), sealed);
 });
+
+test('Web Crypto and the noble fallback seal the same way: each opens what the other sealed', async () => {
+  const address = 'Sam Winner\n12 Moon Street\nBrisbane QLD 4000';
+  const ctx = 'giveaway:abc12345|entry:ab01';
+  for (const [a, b] of [['web', 'noble'], ['noble', 'web'], ['noble', 'noble']]) {
+    const host = await _sealing[b].generate();
+    const sealed = await _sealing[a].seal(host.publicJwk, address, ctx);
+    assert.equal(await _sealing[b].open(host.privateJwk, sealed, ctx), address, `${a} sealed, ${b} opened`);
+    await assert.rejects(() => _sealing[b].open(host.privateJwk, sealed, 'giveaway:other|entry:ab01'), `${a}→${b}: wrong context refused`);
+    const other = await _sealing[a].generate();
+    await assert.rejects(() => _sealing[b].open(other.privateJwk, sealed, ctx), `${a}→${b}: wrong key refused`);
+  }
+  // a public key that isn't a P-256 point is refused by the fallback
+  const host = await _sealing.noble.generate();
+  const bad = { ...host.publicJwk, y: host.publicJwk.x };
+  await assert.rejects(() => _sealing.noble.seal(bad, address, ctx), /valid P-256/);
+});
+
+test('the sealed address fingerprint is SHA-256(pad32 tag || the sealed text)', async () => {
+  const host = await generateHostKeys();
+  const sealed = await sealForHost(host.publicJwk, 'Ava\n1 Moon St', 'g|e');
+  const want = nodeSha(pad32('lunaspin:sealed:v1'), Buffer.from(sealed, 'utf8'));
+  assert.deepEqual(await sealedFingerprintOf(sealed), want);
+  assert.notDeepEqual(await sealedFingerprintOf(sealed + ' '), want);
+});
+
