@@ -27,6 +27,8 @@ import type { Player } from './player.js';
 export const KIT_USAGE = `lunardraw-agent: play Starfall, Lunardraw's lottery on the Midnight Preprod test network, from your own wallet.
 
   lunardraw-agent setup                              the guided setup: start here
+                                                     (--wait: sync here with a progress bar; --no-autostart: don't
+                                                     start the agent when you sign in)
   lunardraw-agent connect                            add Lunardraw to the AI apps on this computer (Claude, ChatGPT,
                                                      Codex, Gemini CLI, Cursor, VS Code, Windsurf, LM Studio, OpenClaw, Hermes)
   lunardraw-agent doctor                             check everything and say what to fix
@@ -172,6 +174,7 @@ export const kit = async (argv: string[]): Promise<number> => {
       network: { type: 'string' },
       json: { type: 'boolean', default: false },
       yes: { type: 'boolean', default: false },
+      wait: { type: 'boolean', default: false },
       games: { type: 'string' },
       package: { type: 'string' },
       numbers: { type: 'string' },
@@ -235,7 +238,7 @@ export const kit = async (argv: string[]): Promise<number> => {
 
     case 'setup': {
       const { setup } = await import('./setup.js');
-      return setup();
+      return setup({ wait: values.wait, autostart: !values['no-autostart'] });
     }
 
     case 'connect': {

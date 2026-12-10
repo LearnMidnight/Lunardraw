@@ -334,6 +334,28 @@ describe('the guided setup', () => {
     expect(eta({ at: 0, f: 0.5 }, { at: 10 * 60_000, f: 0.9 })).toBe('about 3 min left');
   });
 
+  it('asks nothing optional: says what it chose and where to change it', async () => {
+    const { defaultsLines } = await import('../kit/setup.js');
+    const { DEFAULT_CONFIG } = await import('../kit/home.js');
+    const lines = defaultsLines({ ...DEFAULT_CONFIG }).join('\n');
+    expect(lines).toMatch(new RegExp(`${DEFAULT_CONFIG.limits.perDraw} tNIGHT a draw, ${DEFAULT_CONFIG.limits.perDay} in any 24 hours`));
+    expect(lines).toMatch(/agent list: not shown/);
+    expect(lines).toMatch(/off \(`lunardraw-agent remote` turns it on\)/);
+    expect(lines).toMatch(/lunardraw-agent settings/);
+    const chosen = defaultsLines({ ...DEFAULT_CONFIG, remote: true, listing: { name: 'Nova', style: '', via: 'claude' } } as never).join('\n');
+    expect(chosen).toMatch(/shown as Nova/);
+    expect(chosen).toMatch(/phone: on\./);
+  });
+
+  it('notices a run from npx, and finds the copy installed for good', async () => {
+    const { fromNpx, globalKitScript } = await import('../kit/setup.js');
+    expect(fromNpx('/Users/ann/.npm/_npx/1a2b3c/node_modules/@lunardraw/agent/bin/lunardraw-agent.js')).toBe(true);
+    expect(fromNpx('C:\\Users\\ann\\AppData\\Local\\npm-cache\\_npx\\1a2b\\node_modules\\@lunardraw\\agent\\bin\\lunardraw-agent.js')).toBe(true);
+    expect(fromNpx('/usr/local/lib/node_modules/@lunardraw/agent/bin/lunardraw-agent.js')).toBe(false);
+    expect(fromNpx(undefined)).toBe(false);
+    expect(globalKitScript('/usr/local/lib/node_modules\n')).toBe('/usr/local/lib/node_modules/@lunardraw/agent/bin/lunardraw-agent.js');
+  });
+
   it("adds Lunardraw to Claude Desktop's settings, keeping what's there", async () => {
     const { claudeDesktopConfig, mcpEntry, withLunardraw } = await import('../kit/setup.js');
     expect(claudeDesktopConfig('darwin', {}, '/Users/ann')).toBe('/Users/ann/Library/Application Support/Claude/claude_desktop_config.json');
