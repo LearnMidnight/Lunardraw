@@ -127,12 +127,12 @@ export circuit setWinner(entry: Bytes<32>): [] {
 }
 
 // A winner claims their prize. Their device proves it holds the secret behind the entry's ticket
-// (only the yes/no is disclosed, never the secret) and records `sealed`, the fingerprint of their
-// sealed prize address. Once per winning entry.
-export circuit claim(entry: Bytes<32>, sealed: Bytes<32>): [] {
+// (only the yes/no is disclosed, never the secret) and records `addressFingerprint`, the
+// fingerprint of their sealed prize address. Once per winning entry. (`sealed` is a keyword.)
+export circuit claim(entry: Bytes<32>, addressFingerprint: Bytes<32>): [] {
   const n = disclose(entry);
   assert(won.member(n), "this entry didn't win");
   assert(!claims.member(n), "this prize has already been claimed");
   assert(disclose(ticketOf(ticketSecret()) == entries.lookup(n).ticket), "that isn't the winning ticket's secret");
-  claims.insert(n, disclose(sealed));
+  claims.insert(n, disclose(addressFingerprint));
 }

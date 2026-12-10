@@ -61,8 +61,8 @@ export class Practice {
   }
 
   /** Claim a winning entry with the secret behind its ticket, recording the sealed address's fingerprint. */
-  claim(entry, ticketSecret, sealed) {
-    return this.run({ ticketSecret }, (ctx) => this.contract.impureCircuits.claim(ctx, entry, sealed));
+  claim(entry, ticketSecret, addressFingerprint) {
+    return this.run({ ticketSecret }, (ctx) => this.contract.impureCircuits.claim(ctx, entry, addressFingerprint));
   }
 
   /** The recorded claim for an entry (the sealed address's fingerprint), or null. */
