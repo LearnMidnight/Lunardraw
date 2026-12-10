@@ -3,7 +3,10 @@
 import { strict as assert } from 'node:assert';
 import { existsSync } from 'node:fs';
 import { describe, test } from 'node:test';
-import { giveawayIdOf, issuerCommitmentOf, nullifierOf, passLeafOf, randomSecret, ticketOf } from '../src/keys.mjs';
+import {
+  generateHostKeys, giveawayIdOf, issuerCommitmentOf, nullifierOf, openAsHost, passLeafOf, randomSecret, sealedFingerprintOf,
+  sealForHost, ticketOf, toHex,
+} from '../src/keys.mjs';
 import { Practice } from '../src/practice.mjs';
 
 const compiled = existsSync(new URL('../src/managed/entry/contract/index.js', import.meta.url));
@@ -97,4 +100,41 @@ describe('private entry contract', { skip: compiled ? false : 'not compiled (npm
     assert.throws(() => sim.enter(b, g, randomSecret()), /closed/);
     sim.enter(b, await giveawayIdOf('another1'), randomSecret());
   });
+
+  test('after the draw: the issuer marks the winner, and only the ticket’s holder claims, once', async () => {
+    const sim = new Sim(randomSecret());
+    const people = [0, 1, 2].map(() => ({ pass: randomSecret(), ticket: randomSecret() }));
+    for (const p of people) sim.addPass(await passLeafOf(p.pass));
+    const g = await giveawayIdOf('abc12345');
+    for (const p of people) p.entry = sim.enter(p.pass, g, await ticketOf(p.ticket));
+    const winner = people[1];
+    const pretender = { issuerSecret: randomSecret() };
+
+    // not before the giveaway closes; never by anyone but the issuer
+    assert.throws(() => sim.setWinner(winner.entry), /isn't closed yet/);
+    sim.close(g);
+    assert.throws(() => sim.setWinner(winner.entry, pretender), /not the issuer/);
+    assert.throws(() => sim.setWinner(randomSecret()), /no such entry/);
+    sim.setWinner(winner.entry);
+    assert.throws(() => sim.setWinner(winner.entry), /already been marked/);
+    assert.ok(sim.ledger().won.member(winner.entry));
+
+    // the winner seals their address for the host and claims with the fingerprint
+    const host = await generateHostKeys();
+    const ctx = `giveaway:abc12345|entry:${toHex(winner.entry)}`;
+    const sealed = await sealForHost(host.publicJwk, 'Sam Winner\n12 Moon Street', ctx);
+    const fp = await sealedFingerprintOf(sealed);
+    assert.throws(() => sim.claim(people[0].entry, people[0].ticket, fp), /didn't win/);
+    assert.throws(() => sim.claim(winner.entry, people[0].ticket, fp), /isn't the winning ticket/);
+    assert.throws(() => sim.claim(winner.entry, randomSecret(), fp), /isn't the winning ticket/);
+    sim.claim(winner.entry, winner.ticket, fp);
+    assert.throws(() => sim.claim(winner.entry, winner.ticket, randomSecret()), /already been claimed/);
+
+    // the host checks what they received against the chain, then opens it
+    assert.deepEqual(sim.claimOf(winner.entry), fp);
+    assert.deepEqual(await sealedFingerprintOf(sealed), sim.claimOf(winner.entry));
+    assert.equal(await openAsHost(host.privateJwk, sealed, ctx), 'Sam Winner\n12 Moon Street');
+    assert.equal(sim.claimOf(people[0].entry), null);
+  });
 });
+

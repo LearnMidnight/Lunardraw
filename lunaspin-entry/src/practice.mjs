@@ -3,7 +3,8 @@
 // page runs exactly the circuits the tests check. On Preprod the same calls become transactions.
 //
 //   const p = new Practice(runtime, contractModule, issuerSecret);
-//   p.addPass(leaf); p.enter(passSecret, giveaway, ticket); p.close(giveaway); p.ledger()
+//   p.addPass(leaf); p.enter(passSecret, giveaway, ticket); p.close(giveaway);
+//   p.setWinner(nullifier); p.claim(nullifier, ticketSecret, sealedFingerprint); p.ledger()
 //
 // `runtime` is @midnight-ntwrk/compact-runtime and `contractModule` the compiled contract
 // (src/managed/entry/contract/index.js), passed in so Node and the browser can load them their
@@ -52,6 +53,22 @@ export class Practice {
   /** Enter with a pass. Returns the nullifier. `extra` can carry a `passPath` worked out earlier. */
   enter(passSecret, giveaway, ticket, extra = {}) {
     return this.run({ passSecret, ...extra }, (ctx) => this.contract.impureCircuits.enter(ctx, giveaway, ticket));
+  }
+
+  /** Mark a winning entry (by its nullifier). Issuer only, after the giveaway has closed. */
+  setWinner(entry, as = this.issuer) {
+    return this.run(as, (ctx) => this.contract.impureCircuits.setWinner(ctx, entry));
+  }
+
+  /** Claim a winning entry with the secret behind its ticket, recording the sealed address's fingerprint. */
+  claim(entry, ticketSecret, addressFingerprint) {
+    return this.run({ ticketSecret }, (ctx) => this.contract.impureCircuits.claim(ctx, entry, addressFingerprint));
+  }
+
+  /** The recorded claim for an entry (the sealed address's fingerprint), or null. */
+  claimOf(entry) {
+    const l = this.ledger();
+    return l.claims.member(entry) ? l.claims.lookup(entry) : null;
   }
 
   /** Every entry, in order: { nullifier, giveaway, ticket, seq }. Public, like everything in ledger(). */
