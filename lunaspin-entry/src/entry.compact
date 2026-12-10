@@ -1,0 +1,108 @@
+// LunaSpin private entry (v0, for Preprod): enter a giveaway without giving anyone your details.
+//
+// One deployment serves every giveaway.
+//
+// 1. A pass. Someone proves once that they're a real person (an X, Discord or Telegram account, or
+//    an email checked once). LunaSpin, the issuer, then adds the fingerprint of their pass
+//    (passLeafOf(pass secret)) to `passes`. The pass secret never leaves their device.
+// 2. An entry. Their device proves "my pass is in `passes`" without saying which leaf it is (the
+//    path is a witness; only the tree's root is checked), and gives a nullifier,
+//    nullifierOf(pass secret, giveaway): the same pass gets the same nullifier in the same
+//    giveaway, so it can enter once, but the nullifier says nothing about which pass it was. The
+//    entry records the giveaway, a ticket fingerprint the device made (ticketOf(ticket secret)) and
+//    its place in the order of all entries.
+// 3. LunaSpin closes the giveaway here (no entries after that), seals the giveaway's tickets in
+//    entry order into a LunaSpin list, and Nightcast picks the winners as for any spin.
+// 4. A winner claims by revealing their ticket secret, which shows the ticket is theirs and
+//    nothing else.
+//
+// What this does not do (v0): passes can't be withdrawn; a pass proves one account, not one
+// human; whoever makes the proof sees the pass secret (for full privacy, the entrant's own device
+// makes it). See ../README.md.
+//
+// Hashes are SHA-256 (persistentHash) over 32-byte domain tags, as in Nightcast and Starfall.
+// src/keys.mjs computes the same values in JavaScript; the tests check they agree.
+
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+struct Entry {
+  giveaway: Bytes<32>;
+  ticket: Bytes<32>;
+  seq: Uint<64>;
+}
+
+// Who may add passes and close giveaways: the fingerprint of LunaSpin's issuer secret.
+export sealed ledger issuer: Bytes<32>;
+// Pass fingerprints. Depth 20: room for 1,048,576 passes. A historic tree, so a proof made
+// against an earlier root still counts after more passes have been added.
+export ledger passes: HistoricMerkleTree<20, Bytes<32>>;
+// Nullifiers already used, one per (pass, giveaway).
+export ledger used: Set<Bytes<32>>;
+// Every entry, by its nullifier.
+export ledger entries: Map<Bytes<32>, Entry>;
+// Entries so far, all giveaways together (gives each entry its place in the order).
+export ledger entryCount: Counter;
+// Giveaways that no longer take entries.
+export ledger closed: Set<Bytes<32>>;
+
+witness issuerSecret(): Bytes<32>;
+witness passSecret(): Bytes<32>;
+// The path from a pass fingerprint to the tree's root (from the device's copy of `passes`).
+witness passPath(leaf: Bytes<32>): MerkleTreePath<20, Bytes<32>>;
+
+constructor(issuerCommitment: Bytes<32>) {
+  issuer = disclose(issuerCommitment);
+}
+
+export pure circuit issuerCommitmentOf(secret: Bytes<32>): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>]>([pad(32, "lunaspin:issuer:v1"), secret]);
+}
+
+export pure circuit passLeafOf(secret: Bytes<32>): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>]>([pad(32, "lunaspin:pass:v1"), secret]);
+}
+
+export pure circuit nullifierOf(secret: Bytes<32>, giveaway: Bytes<32>): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>]>([pad(32, "lunaspin:nullifier:v1"), secret, giveaway]);
+}
+
+export pure circuit ticketOf(secret: Bytes<32>): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>]>([pad(32, "lunaspin:ticket:v1"), secret]);
+}
+
+circuit assertIssuer(): [] {
+  assert(disclose(issuerCommitmentOf(issuerSecret()) == issuer), "not the issuer");
+}
+
+// The issuer adds a pass's fingerprint, after checking the person once.
+export circuit addPass(leaf: Bytes<32>): [] {
+  assertIssuer();
+  passes.insert(disclose(leaf));
+}
+
+// The issuer closes a giveaway: no entries after this.
+export circuit closeGiveaway(giveaway: Bytes<32>): [] {
+  assertIssuer();
+  closed.insert(disclose(giveaway));
+}
+
+// Enter a giveaway with a pass, without showing which pass. Returns the nullifier.
+export circuit enter(giveaway: Bytes<32>, ticket: Bytes<32>): Bytes<32> {
+  const g = disclose(giveaway);
+  assert(!closed.member(g), "this giveaway is closed");
+  const secret = passSecret();
+  const leaf = passLeafOf(secret);
+  const path = passPath(leaf);
+  // The path must be for this pass (otherwise any pass's path would do) and lead to a root the
+  // tree has held. Only the yes/no of each check is disclosed, never the pass or its place.
+  assert(disclose(path.leaf == leaf), "the path is for another pass");
+  assert(passes.checkRoot(disclose(merkleTreePathRoot<20, Bytes<32>>(path))), "this pass isn't on the list");
+  const n = disclose(nullifierOf(secret, g));
+  assert(!used.member(n), "this pass has already entered this giveaway");
+  used.insert(n);
+  entries.insert(n, Entry { giveaway: g, ticket: disclose(ticket), seq: entryCount.read() });
+  entryCount.increment(1);
+  return n;
+}

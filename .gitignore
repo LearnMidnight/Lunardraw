@@ -154,3 +154,6 @@ reports/
 
 # Never commit secrets (organiser, backup, oracle, wallet files)
 *.secret
+
+# LunaSpin private entry: compiler output
+lunaspin-entry/src/managed/
