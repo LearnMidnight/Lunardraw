@@ -1,5 +1,5 @@
 // The browser bundle (dist/lunaspin-entry.js + .wasm), run as a page would run it: a plain script
-// in its own global scope, then init() with the WebAssembly, then the contract in memory. Needs
+// in the global scope, then init() with the WebAssembly, then the contract in memory. Needs
 // `npm run compact` and `npm run build` first (the CI job does both); skipped otherwise.
 import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync } from 'node:fs';
@@ -10,13 +10,12 @@ const js = new URL('../dist/lunaspin-entry.js', import.meta.url);
 const wasm = new URL('../dist/lunaspin-entry.wasm', import.meta.url);
 const built = existsSync(js) && existsSync(wasm);
 
+// Like a <script> tag: the bundle runs in this realm's global scope (so its byte arrays, Web Crypto
+// and WebAssembly are the page's own) and leaves window.LunaSpinEntry behind. Each load is fresh.
 function load() {
-  const g = { console, TextEncoder, TextDecoder, WebAssembly, crypto: globalThis.crypto, setTimeout, clearTimeout, FinalizationRegistry, WeakRef, atob, btoa };
-  g.globalThis = g;
-  g.self = g;
-  vm.createContext(g);
-  vm.runInContext(readFileSync(js, 'utf8'), g);
-  return g.LunaSpinEntry;
+  delete globalThis.LunaSpinEntry;
+  vm.runInThisContext(readFileSync(js, 'utf8'), { filename: 'lunaspin-entry.js' });
+  return globalThis.LunaSpinEntry;
 }
 
 describe('browser bundle', { skip: built ? false : 'not built (npm run compact && npm run build)' }, () => {
