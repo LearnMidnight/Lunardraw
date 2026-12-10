@@ -11,9 +11,9 @@ const wasm = new URL('../dist/lunaspin-entry.wasm', import.meta.url);
 const built = existsSync(js) && existsSync(wasm);
 
 // Like a <script> tag: the bundle runs in this realm's global scope (so its byte arrays, Web Crypto
-// and WebAssembly are the page's own) and leaves window.LunaSpinEntry behind. Each load is fresh.
+// and WebAssembly are the page's own) and leaves window.LunaSpinEntry behind. Each load replaces
+// the last one (a script's global can't be deleted), so every test starts fresh.
 function load() {
-  delete globalThis.LunaSpinEntry;
   vm.runInThisContext(readFileSync(js, 'utf8'), { filename: 'lunaspin-entry.js' });
   return globalThis.LunaSpinEntry;
 }
