@@ -52,7 +52,7 @@ export type StarfallFeedDraw = Omit<FeedDraw, 'status' | 'claim_deadline'> & {
    * `reveal`, `numbers`, `finalise`, `void`), by step: the site links its
    * record check to `numbers` and its settlement check to `finalise`.
    */
-  tx?: Partial<Record<'open' | 'reveal' | 'numbers' | 'finalise' | 'void', string>>;
+  tx?: Partial<Record<'open' | 'reveal' | 'value' | 'numbers' | 'finalise' | 'void', string>>;
   /**
    * Who bought: games per buyer, by the refund address its tickets name (a wallet's 32 bytes in
    * hex). Public on the chain; for the agent directory and the leaderboard.

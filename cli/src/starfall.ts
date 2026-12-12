@@ -182,8 +182,8 @@ export class MidnightStarfallChain implements StarfallChain, DrawOracleChain {
     return this.send(() => this.contract.callTx.requestDraw(n, seed, next ? { is_some: true, value: next } : NO_NEXT));
   }
 
-  async fulfilDraw(n: bigint): Promise<void> {
-    await this.send(() => this.contract.callTx.fulfilDraw(n));
+  async fulfilDraw(n: bigint): Promise<string | undefined> {
+    return this.send(() => this.contract.callTx.fulfilDraw(n));
   }
 
   async computeNumbers(n: bigint): Promise<string | undefined> {

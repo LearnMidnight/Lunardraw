@@ -301,6 +301,8 @@ export interface StarfallChain {
    */
   openDraw(salesClose: bigint, seedCommitment: Uint8Array, final?: boolean): Promise<string | void>;
   requestDraw(n: bigint, seed: Uint8Array, next?: NextDraw): Promise<string | void>;
+  /** Starfall v3, anyone: take the network's value for requested draw `n`. */
+  fulfilDraw?(n: bigint): Promise<string | void>;
   /** Anyone. */
   computeNumbers(n: bigint): Promise<string | void>;
   /** Anyone holding the decrypted tickets: settles the next batch. `tickets` is every ticket of the draw, in index order. */
@@ -506,6 +508,8 @@ export type StarfallStep =
   | { kind: 'open'; final: boolean }
   | { kind: 'reveal'; draw: bigint; openNext: boolean; final: boolean }
   | { kind: 'compute'; draw: bigint }
+  /** Starfall v3: take the threshold network's value for a requested draw (anyone, once the committee has answered). */
+  | { kind: 'fulfil'; draw: bigint }
   | { kind: 'settle'; draw: bigint; from: bigint; of: bigint }
   | { kind: 'finalise'; draw: bigint }
   | { kind: 'pay'; draw: bigint; id: Uint8Array }
@@ -528,6 +532,11 @@ export type StarfallPlanOptions = {
   organise: boolean;
   /** This keeper holds the settlement secret (it may settle). */
   settle: boolean;
+  /**
+   * Starfall v3: a requested draw's value comes from the threshold network, and anyone may take it
+   * once the committee has answered: plan a `fulfil` step for each requested draw.
+   */
+  fulfil?: boolean;
 };
 
 const finished = (d: StarfallDrawView | undefined) => d !== undefined && (d.status === DrawStatus.settled || d.status === DrawStatus.voided);
@@ -556,7 +565,8 @@ export const starfallSteps = (view: StarfallView, now: number, opts: StarfallPla
         }
         break;
       case DrawStatus.requested:
-        if (past(d.drawDeadline)) steps.push({ kind: 'void', draw: d.id, reason: 'the oracle did not answer in time' });
+        if (past(d.drawDeadline)) steps.push({ kind: 'void', draw: d.id, reason: opts.fulfil ? 'the network did not answer in time' : 'the oracle did not answer in time' });
+        else if (opts.fulfil && t < d.drawDeadline) steps.push({ kind: 'fulfil', draw: d.id });
         break;
       case DrawStatus.fulfilled:
         if (past(d.settleDeadline)) steps.push({ kind: 'void', draw: d.id, reason: 'its numbers were not computed in time' });
@@ -612,7 +622,7 @@ export const starfallSteps = (view: StarfallView, now: number, opts: StarfallPla
   // organiser can send them; voids come before opening (a missed reveal's void
   // makes room for the next draw); settling has a deadline too; payments and
   // refunds have none.
-  const rank: Record<StarfallStep['kind'], number> = { reveal: 0, void: 1, open: 2, settle: 3, finalise: 4, compute: 5, pay: 6, refund: 7, member: 8, syndicateRefund: 9 };
+  const rank: Record<StarfallStep['kind'], number> = { reveal: 0, void: 1, open: 2, fulfil: 3, settle: 3, finalise: 4, compute: 5, pay: 6, refund: 7, member: 8, syndicateRefund: 9 };
   return steps
     .map((step, i) => ({ step, i }))
     .sort((a, b) => rank[a.step.kind] - rank[b.step.kind] || a.i - b.i)
@@ -646,6 +656,8 @@ export const describeStarfallStep = (s: StarfallStep, batchSize = 25n): string =
       return `reveal draw ${s.draw}'s seed${s.openNext ? (s.final ? ' and open the final draw' : ' and open the next draw') : ''}`;
     case 'compute':
       return `compute draw ${s.draw}'s numbers`;
+    case 'fulfil':
+      return `take draw ${s.draw}'s value from the network`;
     case 'settle': {
       const to = s.from + batchSize < s.of ? s.from + batchSize : s.of;
       return `settle draw ${s.draw}'s tickets ${s.from + 1n}-${to} of ${s.of}`;
@@ -690,7 +702,7 @@ export const isMine = (s: StarfallStep, role: StarfallRole, split: Split): boole
 // ------------------------------------------------------------------ keeper
 
 /** The steps of a draw whose transactions the site's feed links to (`tx` in the feed). */
-export type StarfallTxStep = 'open' | 'reveal' | 'numbers' | 'finalise' | 'void';
+export type StarfallTxStep = 'open' | 'reveal' | 'value' | 'numbers' | 'finalise' | 'void';
 
 export type StarfallKeeperOptions = EngineTiming & {
   chain: StarfallChain;
@@ -731,6 +743,12 @@ export type StarfallKeeperOptions = EngineTiming & {
   onView?: (view: StarfallView, nowSecs: number) => void;
   /** Called with the id of each draw step this keeper sends (the feed's `tx`). */
   onTx?: (draw: bigint, step: StarfallTxStep, txId: string) => void;
+  /**
+   * Starfall v3: whether the threshold network has answered requested draw `n`. Given, the keeper
+   * plans a `fulfil` step for each requested draw and sends it once this says yes (the chain's
+   * `fulfilDraw`); until then the step waits, and the draw goes void at its deadline as before.
+   */
+  networkAnswered?: (n: bigint) => Promise<boolean>;
   /** Step kinds to run in the background (see the v0 keeper). */
   background?: StarfallStep['kind'][];
   /** At most this many background proofs at once, and the gap between them (see the engine). */
@@ -784,6 +802,7 @@ export class StarfallKeeper {
           final: finalDraw(),
           organise: options.seeds !== undefined,
           settle: options.settlementSecret !== undefined && this.settleKeyOk,
+          fulfil: options.networkAnswered !== undefined,
         }),
       key: (step, view) => starfallStepKey(step, view.lastDraw),
       describe: (step) => describeStarfallStep(step, this.batchSize),
@@ -909,7 +928,8 @@ export class StarfallKeeper {
       return close;
     };
     const keyReady = (): boolean => {
-      if (view.oracleKeyReady) return true;
+      // Starfall v3 has no oracle key: its draws are answered by the network.
+      if (view.oracleKeyReady || this.options.networkAnswered) return true;
       this.warnOnce('no oracle key', 'error', 'the oracle has not accepted its key yet, so no draw can open');
       return false;
     };
@@ -944,6 +964,13 @@ export class StarfallKeeper {
         } else {
           this.noteTx(step.draw, 'reveal', await chain.requestDraw(step.draw, seed));
         }
+        return true;
+      }
+      case 'fulfil': {
+        if (!chain.fulfilDraw) throw new Error('this chain takes no value from a network');
+        if (!(await this.options.networkAnswered!(step.draw))) return false; // the committee hasn't answered yet
+        this.noteTx(step.draw, 'value', await chain.fulfilDraw(step.draw));
+        this.logger.info(`took draw ${step.draw}'s value from the network`);
         return true;
       }
       case 'compute':

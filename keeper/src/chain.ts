@@ -106,7 +106,7 @@ export interface DrawOracleChain {
   view(): Promise<{ draws: OracleDrawView[] }>;
   now(): Promise<number>;
   /** Oracle only (its secret key answers the witness). Resolves once on chain. */
-  fulfilDraw(n: bigint): Promise<void>;
+  fulfilDraw(n: bigint): Promise<string | void>;
 }
 
 /** A {@link LottoSimulator} as a chain: the keeper acts as its organiser, the oracle as its oracle. */

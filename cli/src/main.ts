@@ -51,6 +51,7 @@ import { joinLunardraw, lunardrawProviders, MidnightLunardrawChain, readView, zk
 import { PARAMS_VOLUME, ProofServer } from './proof-server.js';
 import { starfall } from './starfall-commands.js';
 import { starfallV2 } from './starfall-v2-commands.js';
+import { starfallV3 } from './starfall-v3-commands.js';
 import { monitor } from './monitor-command.js';
 import { watchSync } from './sync-watch.js';
 import {
@@ -83,6 +84,7 @@ const USAGE = `usage:
   ./lunardraw fingerprints
   ./lunardraw starfall ...   (the Starfall settlement contract: ./lunardraw starfall help)
   ./lunardraw starfall-v2 ...   (Starfall v2's keeper and oracle: ./lunardraw starfall-v2 help)
+  ./lunardraw starfall-v3 ...   (Starfall v3's keeper, its draws answered by the threshold network: ./lunardraw starfall-v3 help)
   ./lunardraw monitor ...    (email alerts for Starfall: ./lunardraw monitor --help)
 
 These commands run the v0 test contract. Defaults are a weekly Starfall: draws close on Thursdays at 20:00 Brisbane (10:00 UTC),
@@ -109,6 +111,7 @@ const main = async (argv: string[]): Promise<number> => {
   const [command, ...rest] = argv;
   if (command === 'starfall') return starfall(rest);
   if (command === 'starfall-v2') return starfallV2(rest);
+  if (command === 'starfall-v3') return starfallV3(rest);
   if (command === 'monitor') return monitor(rest);
   const { values, positionals } = parseArgs({
     args: rest,
