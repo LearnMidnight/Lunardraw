@@ -569,3 +569,25 @@ jobs:
 
       - name: Starfall v2 checks (pure, game, syndicates, daily draws, the keeper and oracle)
         run: COMPACTC="$RUNNER_TEMP/compactc/compactc" bash starfall-v2/check/run.sh
+
+  # Starfall v3 (starfall-v3/): v2 with its draw value taken from the Nightcast threshold network
+  # (requestFor and valueFor, contract to contract) in place of its own oracle key. Compiled with
+  # Compact 0.36 and run in memory with its Treasury and a stand-in for the network.
+  starfall-v3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+
+      - name: Compact 0.36.0
+        run: |
+          mkdir -p "$RUNNER_TEMP/compactc" && cd "$RUNNER_TEMP/compactc"
+          curl --proto '=https' --tlsv1.2 -LsSf -o c.zip https://github.com/midnightntwrk/compact/releases/download/compactc-v0.36.0/compactc_v0.36.0_x86_64-unknown-linux-musl.zip
+          unzip -q c.zip && ./compactc --version
+
+      - name: Starfall v3 checks (pure, game, syndicates, daily draws, the network)
+        run: COMPACTC="$RUNNER_TEMP/compactc/compactc" bash starfall-v3/check/run.sh

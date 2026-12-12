@@ -1,0 +1,9 @@
+{
+  "name": "starfall-v3-check",
+  "private": true,
+  "type": "module",
+  "description": "Runs the compiled Starfall v3, its Treasury and a stand-in Nightcast threshold network together in memory.",
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.21.0"
+  }
+}
