@@ -15,7 +15,7 @@ const ok = (name, cond, detail = '') => { if (!cond) failed++; console.log(`${co
 const throws = async (f) => { try { await f(); return ''; } catch (e) { return String(e?.message ?? e); } };
 const hex = (b) => Buffer.from(b).toString('hex');
 const alice = address('alice'), bob = address('bob');
-const std = (nums) => ({ kind: 0n, count: 7n, numbers: [...nums.map(BigInt), ...Array(12 - nums.length).fill(0n)], moonball: 1n, sweep: false });
+const std = (nums) => ({ numbers: nums, moonball: 1 });
 
 const w = await World.create(); await w.bind(); await w.deposit(50_000n * STAR);
 const n = await w.open('v3-seed-1');
