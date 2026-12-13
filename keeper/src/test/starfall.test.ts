@@ -287,6 +287,38 @@ describe('the Starfall keeper', () => {
     if (sim.payments) for (const b of buyers) expect(sim.payments).toContainEqual({ to: hex(b), amount: PRICE });
   }, 60_000);
 
+  it('Starfall v3: takes a requested draw\'s value once the network has answered, then computes; or voids it at the deadline', async () => {
+    const ctx = setup();
+    const { sim } = ctx;
+    let answered = false;
+    const asked: bigint[] = [];
+    const keeper = ctx.keeper({ openNew: false, networkAnswered: async (n) => (asked.push(n), answered) });
+    openFirst(ctx);
+    sim.buyTickets([makeTicket(1n, quickPick(), randomAddress())], BUYER);
+    passing(sim, draw(sim, 1n).salesClose);
+    expect((await keeper.tick()).done).toEqual(['reveal 1']);
+    // The committee hasn't answered: the step waits, without failing or backing off.
+    const waiting = await keeper.tick();
+    expect(waiting.done).toEqual([]);
+    expect(waiting.failed).toEqual([]);
+    expect(waiting.skipped).toContainEqual({ step: 'fulfil 1', reason: 'cannot be sent' });
+    expect(draw(sim, 1n).status).toBe(DrawStatus.requested);
+    answered = true;
+    expect((await keeper.tick()).done).toEqual(['fulfil 1']);
+    expect(draw(sim, 1n).status).toBe(DrawStatus.fulfilled);
+    expect((await keeper.tick()).done).toEqual(['compute 1']);
+    expect(asked.every((n) => n === 1n) && asked.length >= 2).toBe(true);
+
+    // A draw the network never answers is voided at its deadline, as before.
+    const ctx2 = setup();
+    const k2 = ctx2.keeper({ openNew: false, networkAnswered: async () => false });
+    openFirst(ctx2);
+    passing(ctx2.sim, draw(ctx2.sim, 1n).salesClose);
+    expect((await k2.tick()).done).toEqual(['reveal 1']);
+    passing(ctx2.sim, draw(ctx2.sim, 1n).drawDeadline);
+    expect((await k2.tick()).done).toEqual(['void 1']);
+  }, 60_000);
+
   it('back after missing a reveal: voids that draw and opens the next in the same pass, then refunds', async () => {
     // Chaos test 3 (1 Nov 2026): the next draw opened only a pass of refunds after the void.
     const ctx = setup();
@@ -522,6 +554,15 @@ describe('the Starfall plan', () => {
     })),
   });
   const opts = { marginSecs: 30, openNew: false, organise: true, settle: true };
+
+  it('plans taking the network\'s value for a requested draw only for Starfall v3, and voids it past its deadline', () => {
+    const view = base([{ status: DrawStatus.requested, drawDeadline: 1_000n }]);
+    expect(starfallSteps(view, 900, opts)).toEqual([]);
+    expect(starfallSteps(view, 900, { ...opts, fulfil: true })).toEqual([{ kind: 'fulfil', draw: 1n }]);
+    expect(starfallSteps(view, 1_010, { ...opts, fulfil: true })).toEqual([]);
+    expect(starfallSteps(view, 1_030, { ...opts, fulfil: true })).toEqual([{ kind: 'void', draw: 1n, reason: 'the network did not answer in time' }]);
+    expect(starfallSteps(view, 1_030, opts)).toEqual([{ kind: 'void', draw: 1n, reason: 'the oracle did not answer in time' }]);
+  });
 
   it('settles the next batch, but finalises only after the previous draw', () => {
     const view = base([{ tickets: 50n, settled: 25n }, { tickets: 3n, settled: 3n }]);
