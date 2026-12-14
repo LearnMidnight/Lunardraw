@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { StarfallView } from '@lunardraw/keeper';
-import { checkGame, drawOnSale, gamesFor, noDrawReason, V3_SALES_MARGIN_SECS, v3TicketOf } from '../starfall-v3-buy.js';
+import { checkGame, drawOnSale, dustText, gamesFor, noDrawReason, V3_BUY_DUST_SPECKS, V3_SALES_MARGIN_SECS, v3TicketOf } from '../starfall-v3-buy.js';
 
 const NOW = 1_765_700_000;
 const viewOf = (draws: { id: bigint; status: number; salesClose: bigint }[]) => ({ draws }) as unknown as StarfallView;
@@ -64,5 +64,14 @@ describe('a v3 ticket', () => {
     expect(t.payees.map((p) => p.share)).toEqual([10000n, 0n, 0n]);
     expect(t.entry.numbers.slice(0, 7)).toEqual([2n, 4n, 8n, 10n, 14n, 16n, 19n]);
     expect(t.lines[0]!.numbers.slice(0, 7)).toEqual([1n, 3n, 5n, 9n, 11n, 16n, 19n]);
+  });
+});
+
+describe('the DUST a purchase waits for', () => {
+  it('is 2 DUST (a fee is about 1), said in DUST', () => {
+    expect(V3_BUY_DUST_SPECKS).toBe(2_000_000_000_000_000n);
+    expect(dustText(V3_BUY_DUST_SPECKS)).toBe('2 DUST');
+    expect(dustText(1_234_567_000_000_000n)).toBe('1.235 DUST');
+    expect(dustText(0n)).toBe('0 DUST');
   });
 });

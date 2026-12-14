@@ -22,7 +22,9 @@
 #   bash preview.sh buy [games]    one ticket in the draw on sale from the player's wallet: [games]
 #                                  QuickPicks (1 by default), or LINES="2,4,8,10,14,16,19; ..." for
 #                                  your own. Not within 30 minutes after a draw time: the keeper's
-#                                  numbers proof then needs most of the proof server's memory
+#                                  numbers proof then needs most of the proof server's memory.
+#                                  A new wallet's first purchase waits (up to DUST_WAIT=90 minutes)
+#                                  until it has made 2 DUST for the fee
 #
 # Prints no secrets.
 set -euo pipefail
@@ -162,10 +164,10 @@ case "${1:-}" in
     [ "$m" -ge 1800 ] || [ "${FORCE:-}" = 1 ] || die "a draw time was $((m / 60)) minutes ago: the keeper's numbers proof needs most of the proof server's memory now. Try again in $(( (1800 - m) / 60 + 1 )) minutes"
     cd "$V3"
     if [ -n "${LINES:-}" ]; then
-      ./lunardraw starfall-v3 buy --network preview --wallet "$PLAYER_WALLET" --lines "$LINES" --proof-server-port "$PORT"
+      ./lunardraw starfall-v3 buy --network preview --wallet "$PLAYER_WALLET" --lines "$LINES" --proof-server-port "$PORT" --dust-wait "${DUST_WAIT:-90}"
     else
-      ./lunardraw starfall-v3 buy --network preview --wallet "$PLAYER_WALLET" --games "${2:-1}" --proof-server-port "$PORT"
+      ./lunardraw starfall-v3 buy --network preview --wallet "$PLAYER_WALLET" --games "${2:-1}" --proof-server-port "$PORT" --dust-wait "${DUST_WAIT:-90}"
     fi
     ;;
-  *) sed -n 2,26p "$0"; exit 2 ;;
+  *) sed -n 2,28p "$0"; exit 2 ;;
 esac
