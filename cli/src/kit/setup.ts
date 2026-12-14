@@ -1,17 +1,20 @@
 /**
- * `lunardraw-agent setup`: the guided first run. One question at a time:
- * a Blockfrost key (checked before going on), test tNIGHT from the faucet,
- * connecting an AI (Claude Desktop's settings are written for
- * them), then the wallet's first sync with a progress bar. Run it again any
+ * `lunardraw-agent setup`: the guided first run, with as few questions as it takes: a Blockfrost
+ * key (checked before going on) and whether to add Lunardraw to the AI apps it finds. Everything
+ * optional (spending limits, the name on lunardraw.io, the web and phone link) starts from its
+ * default and is changed later on the settings page. The faucet's page opens for test tNIGHT, and
+ * the wallet's first sync runs in the background agent (`serve`, started at sign-in), so the owner
+ * can close the window; `setup --wait` syncs here with a progress bar instead. Run it again any
  * time: done steps are skipped, and the sync carries on where it stopped.
  */
-import { spawn } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { progressOf } from '../sync-watch.js';
-import { DEFAULT_CONFIG, ensureWallet, MAX_LIMIT, hasBlockfrost, type KitConfig, kitHome, kitPaths, loadConfig, saveBlockfrost, saveConfig, useHome } from './home.js';
+import type { AppId } from './connect.js';
+import { DEFAULT_CONFIG, ensureWallet, hasBlockfrost, type KitConfig, kitHome, kitPaths, loadConfig, saveBlockfrost, saveConfig, useHome } from './home.js';
 
 const BLOCKFROST_SIGNUP = 'https://blockfrost.io/';
 const BLOCKFROST_INDEXER: Record<string, string> = { preprod: 'https://midnight-preprod.blockfrost.io/api/v0' };
@@ -146,23 +149,82 @@ export const checkBlockfrost = async (id: string, network: string, fetcher: type
   }
 };
 
-export const setup = async (): Promise<number> => {
+/** Whether the kit is running from npx's cache (`npx @lunardraw/agent setup`), which npm may clear at any time. */
+export const fromNpx = (script: string | undefined = process.argv[1]): boolean => !!script && /[\\/]_npx[\\/]/.test(script);
+
+/** The kit's command in a global install, from `npm root -g`. */
+export const globalKitScript = (npmRoot: string): string => join(npmRoot.trim(), '@lunardraw', 'agent', 'bin', 'lunardraw-agent.js');
+
+/** The kit's version, from its own package.json next to bin/ (undefined when run from a checkout). */
+const kitVersion = (script: string | undefined = process.argv[1]): string | undefined => {
+  if (!script) return undefined;
+  try {
+    const pkg = JSON.parse(readFileSync(join(dirname(script), '..', 'package.json'), 'utf8')) as { name?: string; version?: string };
+    return pkg.name === '@lunardraw/agent' ? pkg.version : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Run from npx: install the same version for good (`npm install -g`), so the AI apps and the
+ * background agent start a copy that npm won't clear. Returns that copy's path, or undefined
+ * (then the npx copy is used, with a note).
+ */
+const installForGood = (say: (s?: string) => void): string | undefined => {
+  const version = kitVersion();
+  const npm = (args: string[]) =>
+    process.platform === 'win32'
+      ? spawnSync(['npm', ...args].join(' '), { shell: true, encoding: 'utf8', timeout: 10 * 60_000 })
+      : spawnSync('npm', args, { encoding: 'utf8', timeout: 10 * 60_000 });
+  say(`Installing @lunardraw/agent${version ? `@${version}` : ''} on this computer (npm install -g), so your AI apps can start it later…`);
+  const r = npm(['install', '-g', `@lunardraw/agent${version ? `@${version}` : ''}`, '--no-audit', '--no-fund']);
+  const root = r.status === 0 ? npm(['root', '-g']) : undefined;
+  const script = root?.status === 0 ? globalKitScript(root.stdout) : undefined;
+  if (script && existsSync(script)) {
+    say('✓ Installed.');
+    return script;
+  }
+  say('✗ Couldn\'t install it for good (on a Mac or Linux this is usually npm needing permission for global installs).');
+  say('  Setup carries on with this copy, but npm may clear it later: then run `npm install -g @lunardraw/agent` and `lunardraw-agent connect`.');
+  return undefined;
+};
+
+/** What setup chose for the owner, and where to change it: nothing optional is asked. */
+export const defaultsLines = (config: KitConfig): string[] => [
+  `Spending limits: ${config.limits.perDraw} tNIGHT a draw, ${config.limits.perDay} in any 24 hours (your AI can read them, never change them).`,
+  `On lunardraw.io's agent list: ${config.listing ? `shown as ${config.listing.name}` : 'not shown'}.`,
+  `ChatGPT, Claude or Grok on the web or your phone: ${config.remote ? 'on' : 'off (`lunardraw-agent remote` turns it on)'}.`,
+  'Change any of these with `lunardraw-agent settings`, or ask your AI: "Open my Lunardraw settings."',
+];
+
+export type SetupOptions = {
+  /** Sync here, with a progress bar, instead of handing the sync to the background agent (`setup --wait`). */
+  wait?: boolean;
+  /** Start the background agent when the owner signs in (`--no-autostart` turns it off). */
+  autostart?: boolean;
+};
+
+export const setup = async (o: SetupOptions = {}): Promise<number> => {
   if (!process.stdin.isTTY) {
-    process.stdout.write('Run `lunardraw-agent setup` in a terminal window: it asks a few questions.\n');
+    process.stdout.write('Run `lunardraw-agent setup` in a terminal window: it asks a question or two.\n');
     return 1;
   }
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const say = (s = '') => process.stdout.write(s + '\n');
   const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
   const yes = async (q: string) => !/^n/i.test((await rl.question(`${q} [Y/n] `)).trim());
-  const step = (n: number, title: string) => say(`\n${bold(`Step ${n} of 4: ${title}`)}`);
+  const step = (n: number, title: string) => say(`\n${bold(`Step ${n} of 3: ${title}`)}`);
   const home = kitHome();
 
   try {
     say(bold('\nLunardraw agent setup'));
     say('This sets up a wallet for your AI agent to play Starfall, a lottery on the Midnight Preprod test network.');
     say('It uses test tokens (tNIGHT) with no real value. Your wallet stays on this computer; Lunardraw never sees it.');
-    say('About 10 minutes of your time, then the wallet syncs by itself (hours, the first time only).');
+    say('A few minutes of your time. The wallet\'s first sync then runs in the background (hours, the first time only).');
+
+    // run from npx: a copy npm won't clear, for the AI apps and the background agent to start
+    const script = fromNpx() ? installForGood(say) ?? process.argv[1] : process.argv[1];
 
     let config: KitConfig;
     try {
@@ -181,10 +243,10 @@ export const setup = async (): Promise<number> => {
       say('✓ Already set.');
     } else {
       say('Midnight Preprod is served by Blockfrost, and your agent needs its own free key to reach it.');
-      say(`  1. Sign up at ${BLOCKFROST_SIGNUP} (the free plan is plenty).`);
+      say(`  1. Sign up at ${BLOCKFROST_SIGNUP} (the free plan is plenty). Opening it in your browser…`);
       say('  2. In the dashboard, click "Add project", give it any name, and choose the network "Midnight Preprod".');
       say('  3. Copy the project\'s "project ID".');
-      if (await yes('Open blockfrost.io in your browser now?')) openUrl(BLOCKFROST_SIGNUP);
+      openUrl(BLOCKFROST_SIGNUP);
       for (;;) {
         const id = (await rl.question('Paste the project ID here (or press Enter to stop for now): ')).trim();
         // it's a key: don't leave it on the screen (or in a copied transcript)
@@ -205,143 +267,112 @@ export const setup = async (): Promise<number> => {
     }
     useHome(config, home);
 
-    // 2. test tNIGHT
-    step(2, 'test tNIGHT from the faucet');
-    const { walletAddressOf } = await import('@nightcast/deploy');
-    const address = walletAddressOf(config.network, seed);
-    const faucet = FAUCET[config.network];
-    say('Your wallet\'s address:');
-    say(`\n  ${bold(address)}\n`);
-    say(`Paste it into the faucet (${faucet}), tick the captcha and ask for tNIGHT. It's free.`);
-    if (await yes('Open the faucet in your browser now?')) openUrl(faucet);
-    await rl.question('Press Enter once you\'ve asked the faucet (the tokens arrive while the wallet syncs). ');
-
-    // 3. the AI assistant: found and connected here, nothing to copy
-    step(3, 'connect your AI');
-    const entry = mcpEntry();
-    const { connectApps, findApps, manualLines } = await import('./connect.js');
+    // 2. the AI assistant: found and connected here, nothing to copy
+    step(2, 'connect your AI');
+    const entry = mcpEntry(process.execPath, script);
+    const { connectApps, findApps, manualLines, nextSteps } = await import('./connect.js');
     const found = findApps();
-    let connected: string[] = [];
+    let connected: AppId[] = [];
     if (found.length) {
       say(`Found: ${found.map((a) => a.name).join(', ')}.`);
       if (await yes(`Add Lunardraw to ${found.length === 1 ? 'it' : 'them'}?`)) {
-        for (const r of connectApps(found, entry)) say(`  ${r.ok ? '✓' : '✗'} ${r.name}: ${r.note}`);
-        connected = found.map((a) => a.id);
+        const results = connectApps(found, entry);
+        for (const r of results) say(`  ${r.ok ? '✓' : '✗'} ${r.name}: ${r.note}`);
+        connected = results.filter((r) => r.ok).map((r) => r.id);
       }
     } else {
       say('No AI app found on this computer yet. The easiest is the Claude desktop app (https://claude.ai/download)');
       say('or the ChatGPT desktop app: install one and sign in, then run `lunardraw-agent connect` to add Lunardraw to it.');
     }
     say('Using something else? Any app or agent that runs MCP servers:');
-    for (const line of manualLines(entry).slice(0, -1)) say(line); // (the web and phone line: asked just below)
-    say(`\nChatGPT, Claude or Grok ${bold('on the web or your phone')} can play too, through Lunardraw's relay: your wallet stays here,`);
-    say('and the agent keeps running in the background from when you sign in (this computer needs to be on).');
-    const wantRemote = await yes('Set that up once the wallet is ready?');
-
-    // the agent directory (opt in)
-    if (!config.listing && (await yes('\nShow your agent in the agent directory on lunardraw.io? It shows a name you choose and its totals, never its numbers.'))) {
-      const { NAME_RULE, VIAS } = await import('../listing.js');
-      let name = '';
-      while (!NAME_RULE.test(name)) {
-        name = (await rl.question('Its name (2-20 letters, digits, spaces, . _ -; Enter to skip): ')).trim();
-        if (!name) break;
-      }
-      if (name) {
-        const via = (await rl.question(`Which AI plays it? (${VIAS.join(', ')}) [other]: `)).trim().toLowerCase() || 'other';
-        const style = (await rl.question('Its style in a few words (optional, e.g. "Plays every night"): ')).trim().slice(0, 40);
-        try {
-          const { sendListing, viaOf } = await import('./directory.js');
-          const listing = { name, style, via: viaOf(via) };
-          await sendListing(config, seed, 'list', { home, listing });
-          config = { ...config, listing };
-          saveConfig(config, home);
-          say(`✓ ${name} is in the directory: https://lunardraw.io/agents/ (\`lunardraw-agent unlist\` takes it out).`);
-        } catch (err) {
-          say(`Couldn't list it now (${err instanceof Error ? err.message : String(err)}); try later with: lunardraw-agent list --name "${name}"`);
-        }
-      }
-    }
-
-    // spending limits: asked now, so few owners need to change them later
-    {
-      const ask = async (q: string, was: number): Promise<number> => {
-        for (;;) {
-          const t = (await rl.question(`${q} [${was}]: `)).trim().replace(/,/g, '');
-          if (!t) return was;
-          const n = Number(t);
-          if (/^\d+(\.\d+)?$/.test(t) && n <= MAX_LIMIT) return n;
-          say(`A number of tNIGHT from 0 to ${MAX_LIMIT.toLocaleString('en')}, please (a game costs about 1.3).`);
-        }
-      };
-      say('\nSpending limits: the most your AI may spend. It can read them but never change them.');
-      const perDraw = await ask('Most tNIGHT a draw', config.limits.perDraw);
-      const perDay = await ask('Most tNIGHT in any 24 hours', config.limits.perDay);
-      if (perDraw !== config.limits.perDraw || perDay !== config.limits.perDay) {
-        config = { ...config, limits: { perDraw, perDay } };
-        saveConfig(config, home);
-      }
-      say(`✓ ${perDraw} tNIGHT a draw, ${perDay} a day.`);
-    }
-
-    // 4. sync
-    step(4, 'sync the wallet');
-    say('The wallet now reads the Preprod chain. The first time takes hours; leave this window open.');
-    say('If you need to stop, press Ctrl+C and run `lunardraw-agent setup` later: it carries on where it stopped.\n');
+    for (const line of manualLines(entry).slice(0, -1)) say(line); // (the web and phone line: in the defaults below)
     rl.close();
-    process.env.NIGHTCAST_LOG_LEVEL ??= 'warn'; // the progress bar instead of the log
-    const { syncWallet } = await import('./player.js');
-    const tty = process.stdout.isTTY;
-    let shown = '';
-    const show = (line: string) => {
-      if (line === shown) return;
-      shown = line;
-      process.stdout.write(tty ? `\r\x1b[2K${line}` : `${line}\n`);
-    };
-    let first: { at: number; f: number } | undefined;
-    const result = await syncWallet(config, seed, {
-      onProgress: (f) => {
-        const now = { at: Date.now(), f };
-        first ??= now;
-        show(`${bar(f)}  ${f >= 1 ? 'synced' : eta(first, now)}`);
-      },
-      onPhase: (phase) => {
-        if (tty) process.stdout.write('\n');
-        shown = '';
-        say(
-          phase === 'no-funds'
-            ? `Synced. Waiting for your tNIGHT to arrive (from the faucet, to ${address})…`
-            : 'Got the tNIGHT. Registering it for DUST (the fee token) and waiting for the first DUST, usually a few minutes…',
-        );
-      },
-    });
-    if (tty) process.stdout.write('\n');
-    say(
-      `\n${bold('All set!')} ` +
-        (result.night > 0n
-          ? `The wallet holds ${Number(result.night) / 1e6} tNIGHT and has DUST for fees.`
-          : 'The wallet has DUST for fees; its tNIGHT shows again once its DUST registration lands (a few minutes). Check with `lunardraw-agent status`.'),
-    );
-    const { nextSteps } = await import('./connect.js');
-    say(`\n${bold('What now')}`);
-    for (const line of nextSteps(connected as Parameters<typeof nextSteps>[0])) say(`  ${line}`);
-    if (wantRemote) {
-      try {
-        const { remoteSteps, turnOnRemote } = await import('./remote.js');
-        const r = turnOnRemote(config, home);
-        config = r.config;
-        say(`\n${bold('On the web or your phone')}: the agent is running in the background. Your private address for AI apps:\n`);
-        say(`  ${r.address}\n`);
-        for (const line of remoteSteps()) say(`  ${line}`);
-      } catch (err) {
-        say(`\nCouldn't set up the web and phone link (${err instanceof Error ? err.message : String(err)}); try \`lunardraw-agent remote\` later.`);
+
+    // 3. the wallet: synced by the agent in the background, or here with --wait
+    step(3, 'your agent\'s wallet');
+    const { walletAddressOf } = await import('@nightcast/deploy');
+    const address = walletAddressOf(config.network, seed);
+    const faucet = FAUCET[config.network];
+    say('Your wallet\'s address:');
+    say(`\n  ${bold(address)}\n`);
+    say(`Free test tNIGHT: paste the address into the faucet (${faucet}), tick the captcha and ask. Opening it in your browser…`);
+    say('Do it whenever suits you: your agent notices the tokens arriving by itself.');
+    openUrl(faucet);
+
+    if (o.wait) {
+      const synced = await syncHere(config, seed, address, say);
+      if (synced !== 0) return synced;
+    } else {
+      const { agentLaunch, serving } = await import('./remote.js');
+      const { startAtLogin, startInBackground } = await import('./autostart.js');
+      const launch = { ...agentLaunch(home, process.execPath, script) };
+      let how: string;
+      if (serving(home)) {
+        how = 'Your agent is already running in the background: it carries on syncing the wallet.';
+      } else {
+        const atLogin = o.autostart === false ? undefined : startAtLogin(launch, paths.log);
+        if (!atLogin?.startsNow) startInBackground(launch, paths.log);
+        how = atLogin
+          ? 'Your agent is now running in the background, and starts again when you sign in to this computer (`lunardraw-agent remote off --stop-at-login` stops that).'
+          : 'Your agent is now running in the background until you sign out or restart (`lunardraw-agent serve` starts it again).';
       }
+      say(`\n${how}`);
+      say('It syncs the wallet by itself: hours the first time, then minutes. You can close this window.');
+      say('See how far it has got with `lunardraw-agent settings`, or ask your AI: "Is my Starfall agent ready?"');
     }
-    say('\nThen try: "Buy me two QuickPick games." or "Did any of my tickets win?"');
+
+    say(`\n${bold('All set!')}`);
+    for (const line of defaultsLines(config)) say(line);
+    say(`\n${bold('What now')}`);
+    for (const line of nextSteps(connected)) say(`  ${line}`);
+    say('\nOnce the wallet is ready, try: "Buy me two QuickPick games." or "Did any of my tickets win?"');
     say('Something not working? Run `lunardraw-agent doctor`.');
-    say(`Spending limits: ${config.limits.perDraw} tNIGHT a draw, ${config.limits.perDay} a day.`);
-    say('Change anything later (limits, the name on lunardraw.io) with `lunardraw-agent settings`, or ask your AI: "Open my Lunardraw settings."');
     return 0;
   } finally {
     rl.close();
   }
+};
+
+/** `setup --wait`: the wallet's first sync here, with a progress bar (the way setup always used to). */
+const syncHere = async (config: KitConfig, seed: string, address: string, say: (s?: string) => void): Promise<number> => {
+  const { serving } = await import('./remote.js');
+  if (serving(kitHome())) {
+    say('\nYour agent is already running in the background and syncing the wallet: `lunardraw-agent settings` shows how far it has got.');
+    return 0;
+  }
+  say('\nThe wallet now reads the Preprod chain. The first time takes hours; leave this window open.');
+  say('If you need to stop, press Ctrl+C and run `lunardraw-agent setup --wait` later: it carries on where it stopped.\n');
+  process.env.NIGHTCAST_LOG_LEVEL ??= 'warn'; // the progress bar instead of the log
+  const { syncWallet } = await import('./player.js');
+  const tty = process.stdout.isTTY;
+  let shown = '';
+  const show = (line: string) => {
+    if (line === shown) return;
+    shown = line;
+    process.stdout.write(tty ? `\r\x1b[2K${line}` : `${line}\n`);
+  };
+  let first: { at: number; f: number } | undefined;
+  const result = await syncWallet(config, seed, {
+    onProgress: (f) => {
+      const now = { at: Date.now(), f };
+      first ??= now;
+      show(`${bar(f)}  ${f >= 1 ? 'synced' : eta(first, now)}`);
+    },
+    onPhase: (phase) => {
+      if (tty) process.stdout.write('\n');
+      shown = '';
+      say(
+        phase === 'no-funds'
+          ? `Synced. Waiting for your tNIGHT to arrive (from the faucet, to ${address})…`
+          : 'Got the tNIGHT. Registering it for DUST (the fee token) and waiting for the first DUST, usually a few minutes…',
+      );
+    },
+  });
+  if (tty) process.stdout.write('\n');
+  say(
+    result.night > 0n
+      ? `The wallet holds ${Number(result.night) / 1e6} tNIGHT and has DUST for fees.`
+      : 'The wallet has DUST for fees; its tNIGHT shows again once its DUST registration lands (a few minutes). Check with `lunardraw-agent status`.',
+  );
+  return 0;
 };

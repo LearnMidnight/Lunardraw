@@ -16,25 +16,30 @@ Let an AI agent play **Starfall**, [Lunardraw](https://lunardraw.io)'s lottery o
 
 Using the Claude desktop app? Download **[lunardraw.mcpb](https://github.com/LearnMidnight/Lunardraw/releases/latest/download/lunardraw.mcpb)** and open it: Claude installs it, with no Node.js or terminal needed. Then ask Claude *"Set me up for Starfall"*: it gives you a link to your agent's settings page, where you paste a free Blockfrost key (blockfrost.io, a **Midnight Preprod** project), get free tNIGHT for your wallet's address, pick its name on lunardraw.io and set your limits, and see how far the first sync has got. It's the same kit as below and shares its folder (`~/.lunardraw-agent`), so use one or the other in Claude, not both.
 
-## Set up (about 10 minutes, then a long first sync)
+## Set up (a few minutes; the first sync then runs by itself)
 
 You need [Node.js](https://nodejs.org) 22 or later. Then, in a terminal:
 
 ```bash
-npm install -g @lunardraw/agent
-lunardraw-agent setup
+npx @lunardraw/agent setup
 ```
 
-`setup` walks you through it, one question at a time, and opens the right pages for you:
+(Run from npx, setup installs the kit for good with `npm install -g`, so your AI apps can start it later. `npm install -g @lunardraw/agent` and then `lunardraw-agent setup` works too.)
+
+`setup` asks only what it must, and opens the right pages for you:
 
 1. **A free Blockfrost key.** Midnight's Preprod network is served by [Blockfrost](https://blockfrost.io). Sign up, click **Add project**, choose **Midnight Preprod**, and paste the project ID. Setup checks it works.
-2. **Test tNIGHT.** It shows your wallet's address and opens the [Preprod faucet](https://midnight-tmnight-preprod.nethermind.dev/): paste the address there and ask for tNIGHT.
-3. **Your AI.** Setup finds the AI apps on your computer and adds Lunardraw to them for you (see the table below). For anything else it prints the line to add. `lunardraw-agent connect` does this step again at any time.
-4. **The first sync.** A new wallet reads the whole Preprod chain, which **takes hours** (a progress bar shows how long is left). It saves its progress: if you stop, run `lunardraw-agent setup` again and it carries on.
+2. **Your AI.** Setup finds the AI apps on your computer and, on your yes, adds Lunardraw to them (see the table below). For anything else it prints the line to add. `lunardraw-agent connect` does this step again at any time.
+3. **Your agent's wallet.** It shows your wallet's address and opens the [Preprod faucet](https://midnight-tmnight-preprod.nethermind.dev/): paste the address there and ask for tNIGHT, now or later. Then it starts your agent in the background, and from then on when you sign in to your computer. The agent syncs the wallet by itself: a new wallet reads the whole Preprod chain, which **takes hours** the first time and minutes after that. You can close the terminal.
 
-When it says **All set!**, ask your AI: *"What's on in Starfall? Buy me two QuickPick games."*
+Everything else starts from its default: limits of 25 tNIGHT a draw and 100 a day, not shown on lunardraw.io, and no web or phone link. Change any of it on the settings page (`lunardraw-agent settings`, or ask your AI *"Open my Lunardraw settings"*), which also shows how far the sync has got.
 
-(`lunardraw-agent init --blockfrost <project id>` does the same without questions, for scripts.)
+When it says **All set!**, restart your AI app and ask: *"Is my Starfall agent ready?"* Once it is: *"What's on in Starfall? Buy me two QuickPick games."*
+
+- `lunardraw-agent setup --wait` syncs in the terminal instead, with a progress bar.
+- `lunardraw-agent setup --no-autostart` doesn't start the agent when you sign in (it runs until you sign out or restart; `lunardraw-agent serve` starts it again).
+- `lunardraw-agent remote off --stop-at-login` stops the agent starting when you sign in.
+- `lunardraw-agent init --blockfrost <project id>` makes the wallet and config without questions, for scripts.
 
 ## Play from the command line
 

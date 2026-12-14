@@ -14,6 +14,7 @@ import { refreshListing } from './directory.js';
 import { walletAddressOf } from '@nightcast/deploy';
 import { type OpenHooks, type Player, readOverview, ticketsReport, withPlayer } from './player.js';
 import { FAUCET, syncFraction } from './setup.js';
+import { startsAtLogin } from './autostart.js';
 import { setLive, setOnBlockfrost, settingsLink, settingsServing } from './settings.js';
 
 const DIVISIONS = ['7 + Moonball', '7', '6 + Moonball', '6', '5 + Moonball', '4 + Moonball', '5', '3 + Moonball', '2 + Moonball'];
@@ -80,6 +81,8 @@ export const mcpTools = (o: { answerMs?: number } = {}): Tool[] => {
     onNoFunds: () => (stage = { phase: 'waiting for tNIGHT', synced: 1 }),
     onWaitingForDust: () => (stage = { phase: 'waiting for DUST', synced: 1 }),
   };
+  /** Where the sync goes on: in the background agent that starts at sign-in (setup's default), or only while this app is open. */
+  const waitWhere = () => (startsAtLogin() ? ': it carries on in the background, with no app open' : ' and keep this app open');
   /** What to tell the owner while the wallet isn't ready. */
   const notReady = (): Record<string, unknown> => {
     const address = walletAddressOf(config.network, ensureWallet().seed);
@@ -92,7 +95,7 @@ export const mcpTools = (o: { answerMs?: number } = {}): Tool[] => {
           status: `syncing with Midnight Preprod: ${pct}%`,
           note:
             pct < 95
-              ? `A new wallet's first sync reads the whole Preprod chain and takes a few hours (it saves its progress; later starts take minutes). Nothing to do but wait and keep this app open. Meanwhile the owner can fund it: paste the address into ${faucet} and ask for tNIGHT (free test tokens).`
+              ? `A new wallet's first sync reads the whole Preprod chain and takes a few hours (it saves its progress; later starts take minutes). Nothing to do but wait${waitWhere()}. Meanwhile the owner can fund it: paste the address into ${faucet} and ask for tNIGHT (free test tokens).`
               : 'Catching up with the chain: a minute or two.',
         };
       }
@@ -248,7 +251,7 @@ export const mcpTools = (o: { answerMs?: number } = {}): Tool[] => {
         const steps = [
           `1. Blockfrost key: ${key ? 'done' : 'missing (the owner pastes it on the settings page: free at blockfrost.io, a "Midnight Preprod" project)'}`,
           `2. Test tNIGHT: the wallet's address is ${address}; free tNIGHT from ${FAUCET[c.network]}`,
-          `3. The wallet: ${!key ? 'starts syncing once the key is saved' : stage.phase === 'ready' ? 'synced and ready to play' : syncing !== undefined ? `first sync ${syncing}% (a few hours the first time; keep this app open)` : stage.phase}`,
+          `3. The wallet: ${!key ? 'starts syncing once the key is saved' : stage.phase === 'ready' ? 'synced and ready to play' : syncing !== undefined ? `first sync ${syncing}% (a few hours the first time${waitWhere()})` : stage.phase}`,
           `4. On lunardraw.io: ${c.listing ? `shown as ${c.listing.name} (https://lunardraw.io/agents/)` : 'not shown (the owner can turn it on and pick a name on the settings page)'}`,
           `5. Spending limits: ${c.limits.perDraw} tNIGHT a draw, ${c.limits.perDay} tNIGHT in any 24 hours`,
         ];
