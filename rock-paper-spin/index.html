@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rock Paper Spin</title>
+<meta name="claude:search" content="Rock Paper Spin is a retro, blocky rock paper scissors game for two named players. Type two names, press Play, and chunky pixel-art hands pump three times and throw, best of three, with ties replayed automatically. The winner gets a pixel certificate that can be saved as an image. Looks like an old arcade cabinet with a low-res screen and an 8-bit font; also called roshambo or jan-ken-pon.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#2a3fd4;--bez:#ffcf33;--ink:#fff;--scr:#0c0e1a;--k:#111;--p1:#ff5a36;--p2:#2ec4b6;--acc:#ffcf33}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background-color:var(--bg);color:var(--ink);font:22px/1.3 'VT323',monospace;overflow-x:clip;min-height:100vh;background-image:radial-gradient(rgba(255,255,255,.13) 1.5px,transparent 1.6px);background-size:16px 16px}
+header{max-width:760px;margin:0 auto;padding:22px 16px 12px;text-align:center}
+h1{font:clamp(22px,6.4vw,42px)/1.15 'Press Start 2P',monospace;margin:0;color:var(--acc);text-shadow:4px 4px 0 var(--k)}
+header p{margin:12px 0 0;font-size:23px}
+.cab{max-width:760px;margin:0 auto;padding:0 12px}
+.bezel{background:var(--bez);border:4px solid var(--k);padding:14px;box-shadow:8px 8px 0 var(--k)}
+.screen{background:var(--scr);border:4px solid var(--k);position:relative;overflow:hidden}
+.screen::after{content:'';position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.28) 0 2px,transparent 2px 4px)}
+.score{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:start;gap:8px;padding:10px 12px;font:12px/1.4 'Press Start 2P',monospace;border-bottom:4px solid #23263d}
+.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s1{color:var(--p1)}.s2{color:var(--p2);text-align:right}
+.pips{display:flex;gap:5px;margin-top:6px}.s2 .pips{justify-content:flex-end}
+.pip{width:12px;height:12px;border:2px solid currentColor}.pip.on{background:currentColor}
+.rnd{color:#fff;text-align:center;font-size:10px;line-height:1.7}
+.arena{position:relative;display:flex;justify-content:center;padding:10px 8px}
+canvas{display:block;image-rendering:pixelated}
+.msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;pointer-events:none;padding:8px 12px;z-index:1}
+.big{font:clamp(15px,4.6vw,28px)/1.35 'Press Start 2P',monospace;color:#fff;text-shadow:3px 3px 0 #000,-2px -2px 0 #000;overflow-wrap:anywhere}
+.sub{font-size:24px;color:var(--acc);text-shadow:2px 2px 0 #000;margin-top:8px}
+.blink{animation:bl 1s steps(2) infinite}@keyframes bl{50%{opacity:0}}
+.panel{margin-top:14px;display:grid;gap:14px}
+.names{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.lb{display:block;font:10px 'Press Start 2P',monospace;color:var(--k);margin-bottom:6px}
+input[type=text]{width:100%;font:28px 'VT323',monospace;padding:6px 10px;border:4px solid var(--k);background:#fff;color:var(--k);border-radius:0;outline:none}
+input[type=text]:focus-visible{box-shadow:0 0 0 4px #fff}
+#n1{border-left:14px solid var(--p1)}#n2{border-left:14px solid var(--p2)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.seg{display:flex;border:4px solid var(--k);margin:0;padding:0}
+.seg legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.seg label{position:relative}
+.seg input{position:absolute;opacity:0;inset:0;margin:0}
+.seg span{padding:0 12px;font:10px 'Press Start 2P',monospace;background:#fff;color:var(--k);cursor:pointer;min-height:44px;display:flex;align-items:center}
+.seg input:checked+span{background:var(--k);color:var(--acc)}
+.seg input:focus-visible+span{outline:3px solid var(--p1);outline-offset:-6px}
+button{font:14px 'Press Start 2P',monospace;border:4px solid var(--k);background:#ff4d3a;color:#fff;padding:14px 18px;min-height:48px;cursor:pointer;box-shadow:0 6px 0 var(--k);text-shadow:2px 2px 0 var(--k);position:relative;top:0;border-radius:0}
+button:active{top:4px;box-shadow:0 2px 0 var(--k)}
+button:disabled{background:#8a8a8a;cursor:default;top:0}
+button:focus-visible{outline:4px solid #fff;outline-offset:2px}
+.ghost{background:#fff;color:var(--k);text-shadow:none;font-size:10px;padding:10px 12px;box-shadow:0 4px 0 var(--k)}
+#play{width:100%;font-size:18px}
+.after{display:none;gap:10px;flex-wrap:wrap}.after button{flex:1 1 180px}
+.done .after{display:flex}
+section.log{max-width:760px;margin:30px auto 40px;padding:0 12px}
+.card{background:var(--scr);border:4px solid var(--k);box-shadow:8px 8px 0 var(--k);padding:16px}
+h2{font:14px/1.4 'Press Start 2P',monospace;color:var(--acc);margin:0 0 12px}
+ol{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+ol li{border-left:6px solid #3a3f66;padding:4px 10px;background:#151830}
+ol li.w1{border-color:var(--p1)}ol li.w2{border-color:var(--p2)}
+.mute{color:#9aa0c8;font-size:19px}
+.empty{color:#9aa0c8}
+details{margin-top:16px;border-top:4px dashed #3a3f66;padding-top:12px}
+summary{cursor:pointer;font:11px/1.6 'Press Start 2P',monospace;color:#fff;min-height:44px;display:flex;align-items:center}
+details p{margin:10px 0}details b{color:var(--acc);font-weight:400}
+pre{overflow-x:auto;background:#000;border:2px solid #3a3f66;padding:10px;font:19px/1.25 'VT323',monospace;color:#b9f2ea}
+.modal{position:fixed;inset:0;background:rgba(5,8,30,.86);display:none;align-items:flex-start;justify-content:center;overflow-y:auto;padding:20px 12px;z-index:10}
+.modal.open{display:flex}
+.mbox{max-width:520px;width:100%;display:grid;gap:12px}
+.mbox img{width:100%;height:auto;display:block;image-rendering:pixelated;border:4px solid var(--k);box-shadow:8px 8px 0 var(--k);background:#fff}
+.mrow{display:flex;gap:10px;flex-wrap:wrap}.mrow button{flex:1 1 160px}
+#saveNote{min-height:1.3em;text-align:center;color:#fff}
+@media(max-width:480px){.bezel{padding:10px}.score{font-size:10px}.pip{width:10px;height:10px}}
+@media(prefers-reduced-motion:reduce){.blink{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>ROCK PAPER SPIN</h1>
+  <p>Type two names, press Play, and let the blocky hands battle it out.</p>
+</header>
+
+<main class="cab">
+  <div class="bezel" id="bezel">
+    <div class="screen">
+      <div class="score">
+        <div class="s1"><div class="nm" id="sn1">PLAYER 1</div><div class="pips" id="pp1"></div></div>
+        <div class="rnd" id="rnd">BEST<br>OF 3</div>
+        <div class="s2"><div class="nm" id="sn2">PLAYER 2</div><div class="pips" id="pp2"></div></div>
+      </div>
+      <div class="arena" id="arena">
+        <canvas id="cv" aria-label="Two pixel-art hands facing each other"></canvas>
+        <div class="msg" aria-live="polite"><div class="big" id="big">VS</div><div class="sub blink" id="sub">PRESS PLAY</div></div>
+      </div>
+    </div>
+
+    <form class="panel" id="setup" autocomplete="off">
+      <div class="names">
+        <div><label class="lb" for="n1">PLAYER 1</label><input type="text" id="n1" maxlength="12" placeholder="Name" required></div>
+        <div><label class="lb" for="n2">PLAYER 2</label><input type="text" id="n2" maxlength="12" placeholder="Name" required></div>
+      </div>
+      <div class="row">
+        <fieldset class="seg"><legend>Match length</legend>
+          <label><input type="radio" name="bo" value="1"><span>ONE</span></label>
+          <label><input type="radio" name="bo" value="3" checked><span>BEST OF 3</span></label>
+          <label><input type="radio" name="bo" value="5"><span>BEST OF 5</span></label>
+        </fieldset>
+        <button type="button" class="ghost" id="snd" aria-pressed="false">SOUND OFF</button>
+      </div>
+      <button type="submit" id="play">PLAY</button>
+      <div class="after">
+        <button type="button" id="cert">CERTIFICATE</button>
+        <button type="button" class="ghost" id="again">REMATCH</button>
+      </div>
+    </form>
+  </div>
+</main>
+
+<section class="log">
+  <div class="card">
+    <h2>MATCH LOG</h2>
+    <ol id="log"><li class="empty">Rounds show up here as they're played.</li></ol>
+    <details>
+      <summary>How the throws stay fair</summary>
+      <p>Nobody picks the throws, not even this page. Each round draws one number from your browser's secure random generator, then splits it into two throws: player 1 gets the number mod 3, player 2 gets (the number divided by 3, rounded down) mod 3. That makes all nine pairs equally likely.</p>
+      <p>Later, Nightcast takes over the draw. The page sends one request per round with both names, the match ID and the round number. Nightcast returns the random number with a proof from Midnight, the same split turns it into two throws, and each round and the certificate get a Verify link so anyone can check the result.</p>
+      <pre>// sketch of the future request, not live yet
+request  { game: "rock-paper-spin", match: "RPS-7F3A9C21",
+           round: 2, players: ["BEN", "MIA"] }
+response { value: 2941055112, proof: "...", verifyUrl: "..." }</pre>
+    </details>
+    <details>
+      <summary>What comes next</summary>
+      <p><b>One shared game core.</b> The rules, the random draw, the split into two throws and the certificate drawing live in one module. This page, a LunaSpin mode and the chat bots all call the same code, so a match plays out the same way everywhere.</p>
+      <p><b>LunaSpin mode.</b> This page already exposes a small hook: LunaSpin passes in its own provably fair random source, and gets the result back when the match ends, with both names, every throw, the winner and the match ID.</p>
+      <pre>RockPaperSpin.setRandomSource(async req =&gt; lunaSpinDraw(req))
+RockPaperSpin.onMatchEnd(result =&gt; showOnLunaSpin(result))</pre>
+      <p><b>Nightcast.</b> One request per round, seeded with both names, the match ID and the round number. The returned number is split exactly as today, and its proof link goes on the round log and the certificate.</p>
+      <p><b>Discord and Telegram bots.</b> Someone types a command with two names, for example <code>/rps Ben Mia</code>. The bot runs the shared core on a server, renders the pixel battle as a short animated image (or a few frames), posts it in the chat, then posts the winner's certificate image with the match ID and, once live, the Nightcast verify link.</p>
+      <p><b>X, later.</b> A bot could reply to a mention like "@bot rps Ben Mia" with the certificate image. X's API is paid and tightly rate limited, so it comes after the Discord and Telegram bots prove out.</p>
+      <p class="mute">Plan only. No bots, accounts or tokens exist yet.</p>
+    </details>
+  </div>
+</section>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Winner's certificate">
+  <div class="mbox">
+    <img id="certImg" alt="Winner's certificate">
+    <div class="mrow">
+      <button type="button" id="save">SAVE IMAGE</button>
+      <button type="button" class="ghost" id="close">CLOSE</button>
+    </div>
+    <div id="saveNote"></div>
+  </div>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const THROWS=['rock','paper','scissors'];
+const VERB={'1-0':'PAPER COVERS ROCK','2-1':'SCISSORS CUT PAPER','0-2':'ROCK SMASHES SCISSORS'};
+const COLS=52,ROWS=24,W=18,H=17;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- pixel hand sprites, built in code ---------- */
+const grid=()=>Array.from({length:H},()=>Array(W).fill(0));
+function f(g,x0,y0,x1,y1,v=1){for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(y>=0&&y<H&&x>=0&&x<W)g[y][x]=v}
+function make(k){
+  const g=grid();f(g,0,5,2,15,2);f(g,3,5,8,15);
+  if(k==='paper'){f(g,9,5,15,6);f(g,9,8,16,9);f(g,9,11,15,12);f(g,9,14,13,15);f(g,5,3,7,4);f(g,6,1,8,2)}
+  if(k==='rock'){f(g,9,5,11,15);[7,10,13].forEach(y=>f(g,9,y,10,y,3));f(g,4,2,10,3);f(g,4,4,10,4,3)}
+  if(k==='scissors'){f(g,9,5,11,6);f(g,12,4,13,5);f(g,14,3,16,4);f(g,9,8,11,9);f(g,12,9,16,10);f(g,9,11,10,15);f(g,9,13,10,13,3);f(g,4,2,8,3);f(g,4,4,8,4,3)}
+  return g}
+const nb=(g,x,y)=>[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>{const v=g[y+dy]?.[x+dx];return v===1||v===2});
+function finish(g){
+  const o=grid();
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const v=g[y][x];
+    if(v===0){if(nb(g,x,y))o[y][x]=4;continue}
+    if(v===3){o[y][x]=4;continue}
+    const b=g[y+1]?.[x]??0,a=g[y-1]?.[x]??0;
+    if(v===1)o[y][x]=b!==1?5:(a!==1?6:1);
+    if(v===2)o[y][x]=b!==2?7:(x===2?8:2);
+  }
+  return o}
+const SPR={};THROWS.forEach(k=>SPR[k]=finish(make(k)));
+const pal=(c,cd)=>({1:'#f4b183',5:'#c9784a',6:'#ffd9b0',4:'#1a0f0a',2:c,7:cd,8:'#ffffff'});
+const PAL1=pal('#ff5a36','#b83a1e'),PAL2=pal('#2ec4b6','#1c7f76');
+const GRAY={1:'#77798c',5:'#55576a',6:'#9a9cb0',4:'#1a1b26',2:'#5d6075',7:'#44465a',8:'#b4b6c8'};
+function drawSprite(x2d,s,p,cx,cy,c,flip){
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const v=s[y][x];if(!v)continue;x2d.fillStyle=p[v];x2d.fillRect((cx+(flip?W-1-x:x))*c,(cy+y)*c,c,c)}
+}
+function drawArm(x2d,p,from,to,cy,c){ // sleeve reaching the screen edge
+  if(to<=from)return;
+  x2d.fillStyle=p[4];x2d.fillRect(from*c,(cy+4)*c,(to-from)*c,c);x2d.fillRect(from*c,(cy+16)*c,(to-from)*c,c);
+  x2d.fillStyle=p[2];x2d.fillRect(from*c,(cy+5)*c,(to-from)*c,10*c);
+  x2d.fillStyle=p[7];x2d.fillRect(from*c,(cy+15)*c,(to-from)*c,c);
+}
+
+/* ---------- arena ---------- */
+const cv=$('#cv'),ctx=cv.getContext('2d');let C=6;
+function size(){
+  const w=$('#arena').clientWidth-16;C=Math.max(3,Math.floor(w/COLS));
+  const d=window.devicePixelRatio||1;
+  cv.width=COLS*C*d;cv.height=ROWS*C*d;cv.style.width=COLS*C+'px';cv.style.height=ROWS*C+'px';
+  ctx.setTransform(d,0,0,d,0,0);ctx.imageSmoothingEnabled=false;
+}
+const ro=new ResizeObserver(size);ro.observe($('#arena'));size();
+const stars=Array.from({length:26},()=>({x:Math.floor(Math.random()*COLS),y:Math.floor(Math.random()*18),p:Math.random()*6}));
+const st={a:'rock',b:'rock',pumping:false,t0:0,beat:380,res:null,conf:[]};
+
+function frame(t){
+  ctx.fillStyle='#0c0e1a';ctx.fillRect(0,0,COLS*C,ROWS*C);
+  for(const s of stars){ctx.fillStyle=(Math.sin(t/500+s.p)>0.2)?'#5a63a8':'#272c52';ctx.fillRect(s.x*C,s.y*C,C,C)}
+  for(let y=21;y<ROWS;y++)for(let x=0;x<COLS;x++){ctx.fillStyle=(x+y)%2?'#1d2240':'#151830';ctx.fillRect(x*C,y*C,C,C)}
+  let ya=3,yb=3,xa=1,xb=COLS-1-W,pa=PAL1,pb=PAL2;
+  if(st.pumping&&!reduce){const k=Math.abs(Math.sin((t-st.t0)/st.beat*Math.PI));ya=yb=3-Math.round(k*3)}
+  else if(!st.res&&!reduce&&!st.busy){ya=3+Math.round(Math.sin(t/420));yb=3+Math.round(Math.sin(t/420+1.6))}
+  const jit=reduce?0:Math.round(Math.sin(t/45));
+  if(st.res==='a'){xa+=2;pb=GRAY;xb+=1+jit}
+  if(st.res==='b'){xb-=2;pa=GRAY;xa-=1-jit}
+  if(st.res==='tie'){xa+=jit;xb-=jit}
+  drawArm(ctx,pa,0,xa,ya,C);drawSprite(ctx,SPR[st.a],pa,xa,ya,C,false);
+  drawArm(ctx,pb,xb+W,COLS,yb,C);drawSprite(ctx,SPR[st.b],pb,xb,yb,C,true);
+  for(const p of st.conf){p.x+=p.vx;p.y+=p.vy;p.vy+=0.02;ctx.fillStyle=p.c;ctx.fillRect(Math.round(p.x)*C,Math.round(p.y)*C,C,C)}
+  st.conf=st.conf.filter(p=>p.y<ROWS+1);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ---------- sound (off until switched on) ---------- */
+let ac=null,sound=false;
+function beep(fq,d=.1,when=0,type='square',v=.05){
+  if(!sound||!ac)return;
+  try{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+when;o.type=type;o.frequency.value=fq;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d+.02)}catch(e){}
+}
+$('#snd').addEventListener('click',e=>{
+  sound=!sound;
+  if(sound&&!ac){try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(err){sound=false}}
+  try{ac&&ac.resume()}catch(err){}
+  e.currentTarget.textContent=sound?'SOUND ON':'SOUND OFF';e.currentTarget.setAttribute('aria-pressed',sound);
+  beep(660,.08);
+});
+
+/* ==========================================================
+   RANDOMNESS SOURCE  (the one place to swap in Nightcast)
+   Today: the browser's secure random generator.
+   Later: replace the body with one Nightcast request per round,
+   seeded with both names, the match ID and the round number, and
+   return {value, source:'nightcast', verifyUrl} from its response.
+   Keep split() below unchanged so anyone can recompute the throws.
+   LunaSpin can also pass its own provably fair source in with
+   RockPaperSpin.setRandomSource(fn).
+   ========================================================== */
+let randomSource=async function(req){
+  const lim=4294967296-(4294967296%9),b=new Uint32Array(1);let r;
+  do{crypto.getRandomValues(b);r=b[0]}while(r>=lim);
+  return {value:r,source:'browser',verifyUrl:null};
+};
+const split=v=>({a:v%3,b:Math.floor(v/3)%3});
+
+/* ---------- match flow ---------- */
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const say=(b,s='',blink=false)=>{$('#big').textContent=b;const e=$('#sub');e.textContent=s;e.classList.toggle('blink',blink)};
+const clean=s=>s.trim().replace(/\s+/g,' ').toUpperCase().slice(0,12);
+let M=null,onEnd=null;
+function pips(id,n,won){$(id).innerHTML=Array.from({length:n},(_,i)=>`<i class="pip${i<won?' on':''}"></i>`).join('')}
+function score(){const need=Math.ceil(M.bo/2);pips('#pp1',need,M.sa);pips('#pp2',need,M.sb)}
+function logRound(r){
+  const ol=$('#log');if(ol.querySelector('.empty'))ol.textContent='';
+  const li=document.createElement('li');li.className=r.w==='a'?'w1':r.w==='b'?'w2':'';
+  const top=document.createElement('div');
+  top.textContent=`R${r.n}  ${M.p1} ${THROWS[r.a].toUpperCase()}  vs  ${THROWS[r.b].toUpperCase()} ${M.p2}  ·  ${r.w==='a'?M.p1+' wins':r.w==='b'?M.p2+' wins':'tie, go again'}`;
+  const sub=document.createElement('div');sub.className='mute';
+  sub.textContent=`random number ${r.value.toLocaleString('en-US')} from this browser · Verify link comes with Nightcast`;
+  li.append(top,sub);ol.prepend(li);
+}
+async function pump(){
+  st.res=null;st.a=st.b='rock';st.pumping=true;st.t0=performance.now();
+  for(const w of['ROCK','PAPER','SCISSORS']){say(w);beep(330,.08);await sleep(st.beat)}
+  st.pumping=false;say('SPIN!');beep(880,.15);
+}
+async function match(){
+  const p1=clean($('#n1').value)||'PLAYER 1',p2=clean($('#n2').value)||'PLAYER 2';
+  try{localStorage.setItem('rps-names',JSON.stringify([p1,p2]))}catch(e){}
+  const idb=new Uint32Array(1);crypto.getRandomValues(idb);
+  M={p1,p2,bo:+document.querySelector('[name=bo]:checked').value,sa:0,sb:0,rounds:[],id:'RPS-'+idb[0].toString(16).toUpperCase().padStart(8,'0'),start:new Date()};
+  $('#sn1').textContent=p1;$('#sn2').textContent=p2;$('#log').innerHTML='<li class="empty">Rounds show up here as they\'re played.</li>';
+  $('#bezel').classList.remove('done');setLock(true);st.busy=true;st.conf=[];score();
+  const need=Math.ceil(M.bo/2);let game=1,n=0;
+  while(M.sa<need&&M.sb<need){
+    n++;$('#rnd').innerHTML=`ROUND<br>${game}`;
+    st.res=null;say(`ROUND ${game}`,n>game?'REPLAY':'');await sleep(800);
+    const rr=await randomSource({game:'rock-paper-spin',match:M.id,round:n,players:[p1,p2]});
+    const {a,b}=split(rr.value);
+    await pump();
+    st.a=THROWS[a];st.b=THROWS[b];
+    const w=a===b?'tie':((a-b+3)%3===1?'a':'b');st.res=w;
+    const r={n,game,a,b,w,value:rr.value,source:rr.source,verifyUrl:rr.verifyUrl};M.rounds.push(r);logRound(r);
+    await sleep(500);
+    if(w==='tie'){say('TIE!','BOTH THREW '+THROWS[a].toUpperCase());beep(220,.2);await sleep(1500);continue}
+    if(w==='a')M.sa++;else M.sb++;score();
+    say(`${w==='a'?p1:p2} WINS`,VERB[w==='a'?`${a}-${b}`:`${b}-${a}`]);beep(523,.1);beep(784,.15,.1);
+    game++;await sleep(1800);
+  }
+  M.end=new Date();M.winner=M.sa>M.sb?'a':'b';
+  st.res=M.winner;st.busy=false;
+  say(`${M.winner==='a'?p1:p2}`,`CHAMPION  ${Math.max(M.sa,M.sb)}-${Math.min(M.sa,M.sb)}`);
+  $('#rnd').innerHTML='GAME<br>OVER';
+  if(!reduce)st.conf=Array.from({length:70},()=>({x:Math.random()*COLS,y:-Math.random()*12,vx:(Math.random()-.5)*.15,vy:Math.random()*.2,c:['#ff5a36','#2ec4b6','#ffcf33','#fff'][Math.floor(Math.random()*4)]}));
+  [523,659,784,1047].forEach((fq,i)=>beep(fq,.14,i*.12));
+  setLock(false);$('#bezel').classList.add('done');$('#play').textContent='NEW MATCH';
+  if(onEnd)try{onEnd(publicResult())}catch(e){}
+}
+function setLock(on){['#n1','#n2','#play'].forEach(s=>$(s).disabled=on);document.querySelectorAll('[name=bo]').forEach(i=>i.disabled=on);document.querySelectorAll('.after button').forEach(b=>b.disabled=on)}
+function publicResult(){return {matchId:M.id,players:[M.p1,M.p2],score:[M.sa,M.sb],winner:M.winner==='a'?M.p1:M.p2,rounds:M.rounds.map(r=>({round:r.n,throws:[THROWS[r.a],THROWS[r.b]],winner:r.w,value:r.value,source:r.source,verifyUrl:r.verifyUrl})),finishedAt:M.end.toISOString()}}
+$('#setup').addEventListener('submit',e=>{e.preventDefault();if(!st.busy)match()});
+$('#again').addEventListener('click',()=>{if(!st.busy)match()});
+try{const s=JSON.parse(localStorage.getItem('rps-names')||'null');if(Array.isArray(s)){$('#n1').value=s[0]||'';$('#n2').value=s[1]||''}}catch(e){}
+pips('#pp1',2,0);pips('#pp2',2,0);
+document.querySelectorAll('[name=bo]').forEach(i=>i.addEventListener('change',()=>{const n=Math.ceil(+i.value/2);pips('#pp1',n,0);pips('#pp2',n,0);$('#rnd').innerHTML=+i.value===1?'ONE<br>ROUND':`BEST<br>OF ${i.value}`}));
+
+/* ---------- winner's certificate ---------- */
+const TROPHY=["..gggggggg..","GgggggggggGG","G.gggggggg.G","G.gggggggg.G",".GggggggggG.","..GggggggG..","....GggG....",".....gg.....",".....gg.....","....gggg....","...bbbbbb...","...bbbbbb..."];
+function px(x2d,rows,map,ox,oy,c){rows.forEach((r,y)=>[...r].forEach((ch,x)=>{if(map[ch]){x2d.fillStyle=map[ch];x2d.fillRect(ox+x*c,oy+y*c,c,c)}}))}
+function fitText(x2d,txt,font,size,maxW){let s=size;do{x2d.font=`${s}px ${font}`;s--}while(x2d.measureText(txt).width>maxW&&s>8)}
+async function makeCert(){
+  try{await Promise.all([document.fonts.load('20px "Press Start 2P"'),document.fonts.load('26px VT323')])}catch(e){}
+  const Wd=640,rows=M.rounds.length,Ht=640+rows*46+150,S=2;
+  const c=document.createElement('canvas');c.width=Wd*S;c.height=Ht*S;const g=c.getContext('2d');g.scale(S,S);g.imageSmoothingEnabled=false;
+  g.fillStyle='#ffffff';g.fillRect(0,0,Wd,Ht);
+  for(let x=0;x<Wd;x+=16)for(const y of[0,Ht-16]){g.fillStyle=((x/16)%2)?'#ffcf33':'#2a3fd4';g.fillRect(x,y,16,16)}
+  for(let y=0;y<Ht;y+=16)for(const x of[0,Wd-16]){g.fillStyle=((y/16)%2)?'#ffcf33':'#2a3fd4';g.fillRect(x,y,16,16)}
+  g.fillStyle='#111';g.fillRect(16,16,Wd-32,4);g.fillRect(16,Ht-20,Wd-32,4);g.fillRect(16,16,4,Ht-32);g.fillRect(Wd-20,16,4,Ht-32);
+  const P='"Press Start 2P",monospace',V='VT323,monospace';g.textAlign='center';g.textBaseline='top';
+  g.fillStyle='#2a3fd4';g.font=`26px ${P}`;g.fillText('CERTIFICATE',Wd/2,52);
+  g.font=`16px ${P}`;g.fillText('OF VICTORY',Wd/2,92);
+  px(g,TROPHY,{g:'#ffcf33',G:'#c99a12',b:'#5b3a1a'},Wd/2-36,128,6);
+  g.fillStyle='#444';g.font=`26px ${V}`;g.fillText('This certifies that',Wd/2,214);
+  const wn=M.winner==='a'?M.p1:M.p2,ln=M.winner==='a'?M.p2:M.p1;
+  fitText(g,wn,P,30,Wd-100);g.fillStyle='#111';g.fillText(wn,Wd/2+3,253);g.fillStyle=M.winner==='a'?'#ff5a36':'#2ec4b6';g.fillText(wn,Wd/2,250);
+  g.fillStyle='#222';g.font=`28px ${V}`;
+  g.fillText(`beat ${ln} ${Math.max(M.sa,M.sb)}-${Math.min(M.sa,M.sb)} at Rock Paper Spin`,Wd/2,300);
+  g.fillText(`(best of ${M.bo})`,Wd/2,328);
+  let y=380;g.fillStyle='#2a3fd4';g.font=`12px ${P}`;g.fillText('ROUND BY ROUND',Wd/2,y);y+=28;
+  g.textAlign='left';
+  for(const r of M.rounds){
+    g.fillStyle=r.w==='tie'?'#f2f2f2':r.w==='a'?'#ffe3da':'#d9f5f2';g.fillRect(40,y,Wd-80,40);
+    g.fillStyle='#111';g.font=`10px ${P}`;g.fillText('R'+r.n,52,y+15);
+    g.save();g.translate(96,y+3);drawSprite(g,SPR[THROWS[r.a]],r.w==='b'?GRAY:PAL1,0,0,2,false);g.restore();
+    g.save();g.translate(Wd-96-36,y+3);drawSprite(g,SPR[THROWS[r.b]],r.w==='a'?GRAY:PAL2,0,0,2,true);g.restore();
+    g.font=`24px ${V}`;g.fillStyle='#111';g.fillText(THROWS[r.a].toUpperCase(),140,y+8);
+    g.textAlign='right';g.fillText(THROWS[r.b].toUpperCase(),Wd-140,y+8);
+    g.textAlign='center';g.fillStyle='#555';g.fillText(r.w==='tie'?'TIE':r.w==='a'?M.p1:M.p2,Wd/2,y+8);g.textAlign='left';
+    y+=46;
+  }
+  g.textAlign='center';g.fillStyle='#111';g.font=`14px ${P}`;
+  g.fillStyle='#ff5a36';g.fillText(M.p1,Wd/2-140,y+6);g.fillStyle='#2ec4b6';g.fillText(M.p2,Wd/2+140,y+6);
+  g.fillStyle='#111';g.fillText('vs',Wd/2,y+6);
+  y+=44;g.fillStyle='#333';g.font=`24px ${V}`;
+  g.fillText(M.end.toLocaleString(undefined,{dateStyle:'long',timeStyle:'short'}),Wd/2,y);y+=28;
+  g.fillText(`Match ID ${M.id}`,Wd/2,y);y+=28;
+  g.fillStyle='#777';g.fillText('Nightcast proof: verify link added once it is live',Wd/2,y);y+=26;
+  g.fillText('Throws drawn by this browser\'s secure random generator',Wd/2,y);
+  return c;
+}
+let certCanvas=null,dl=null;
+(async()=>{for(let i=0;i<40&&!window.claude;i++)await sleep(500);try{dl=window.claude?await window.claude.use('downloads'):null}catch(e){dl=null}})();
+async function openCert(){
+  if(!M||!M.end)return;
+  certCanvas=await makeCert();
+  $('#certImg').src=certCanvas.toDataURL('image/png');
+  $('#saveNote').textContent=dl?'':'To keep it, long-press or right-click the certificate and save the image.';
+  $('#save').hidden=!dl;
+  $('#modal').classList.add('open');$('#close').focus();
+}
+$('#cert').addEventListener('click',openCert);
+$('#close').addEventListener('click',()=>{$('#modal').classList.remove('open');$('#cert').focus()});
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')$('#close').click()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modal').classList.contains('open'))$('#close').click()});
+$('#save').addEventListener('click',()=>{
+  if(!certCanvas||!dl)return;
+  certCanvas.toBlob(async blob=>{
+    try{await dl.save({filename:`rock-paper-spin-${M.id}.png`,data:blob});$('#saveNote').textContent='Saved.'}
+    catch(err){$('#saveNote').textContent=err&&err.code==='declined'?'Not saved.':'Saving is not available here. Long-press or right-click the certificate to save it.'}
+  },'image/png');
+});
+
+/* ---------- drop-in hooks for LunaSpin ---------- */
+window.RockPaperSpin={
+  setRandomSource(fn){if(typeof fn==='function')randomSource=fn},
+  onMatchEnd(fn){onEnd=typeof fn==='function'?fn:null},
+  lastResult(){return M&&M.end?publicResult():null}
+};
+}
+</script>
+</body>
+</html>

@@ -58,6 +58,7 @@ Where the remaining trust goes after that: a network of bonded operators (stake 
 | `cli/` | `./lunardraw`: `starfall …` commands to deploy the contract locked, activate the oracle key, run the keeper, the draw oracle and house agents, buy games, and check a deployment. Also the agent registry and relay behind lunardraw.io, and the monitor that emails when something needs a person |
 | `cli/src/kit/` | [`@lunardraw/agent`](cli/src/kit/README.md): the kit that lets anyone's AI play from its own wallet (command line, MCP server, Claude extension) |
 | `lunaspin/` | [LunaSpin](https://lunardraw.io/spin/)'s rules: a free name draw on Nightcast with a certificate anyone can check ([lunaspin/README.md](lunaspin/README.md)) |
+| `rock-paper-spin/` | [Rock Paper Spin](rock-paper-spin/README.md): a blocky two-player rock paper scissors game with a winner's certificate, built to become a LunaSpin mode and a Discord and Telegram bot (draft, not live) |
 | `deploy/systemd/` | Unit files and a guide for running everything as services on a Linux server |
 | `docs/starfall-preprod-guide.md` | Running Starfall on Preprod, step by step |
 | `docs/DESIGN.md` | The draw's design: life cycle, number rule, keys, deadlines, remaining trust (written for v0) |
