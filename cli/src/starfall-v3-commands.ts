@@ -9,10 +9,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { parseArgs } from 'node:util';
+import { randomBytes } from 'node:crypto';
 import { encodeContractAddress } from '@midnight-ntwrk/compact-runtime';
 import { unshieldedToken } from '@midnight-ntwrk/midnight-js-protocol/v9';
 import { DerivedSeeds, every, STARFALL_DAILY, StarfallKeeper, woundDown } from '@lunardraw/keeper';
-import { blockfrostServes, type Session } from '@nightcast/deploy';
+import { blockfrostServes, type Session, walletBalances } from '@nightcast/deploy';
 import {
   forceExit,
   fromHex,
@@ -36,7 +37,8 @@ import { dustWait } from './dust-wait.js';
 import { statusWriter } from './status-file.js';
 import { freshFees, openServiceWallet, settlementFrom } from './starfall-commands.js';
 import { describeV2 } from './starfall-v2-commands.js';
-import { readV2Ledger } from './starfall-v2.js';
+import { readV2Ledger, STARFALL_V2_PRIVATE_STATE_ID } from './starfall-v2.js';
+import { drawOnSale, gamesFor, noDrawReason, v3TicketOf } from './starfall-v3-buy.js';
 import {
   joinStarfallV3,
   loadStarfallV3,
@@ -62,6 +64,11 @@ export const STARFALL_V3_USAGE = `usage: ./lunardraw starfall-v3 <command>
       ahead a request's time stamp is set (default 240 s; inside the network's slack).
   status  --network <network> [--record <file>]
       The draws, and for a draw waiting on the network, its request on the network contract.
+  buy     --network <network> --wallet <file> [--games <1-12> | --lines "2,4,8,10,14,16,19; ..."]
+          [--record <file>] [--proof-server-port <port>]
+      One ticket in the draw on sale, paid from this wallet, every prize paid back to it: --games
+      QuickPicks (1 by default), or your own sets (7 numbers in the draw's range, + a Moonball where
+      the draw has one). Refused when sales close in under 10 minutes.
 
 The deployment is deployments/starfall-v3-<network>.json (or --record), written by
 starfall-v3/deploy/deploy.mjs. The compiled contracts with their keys (settlement, treasury and
@@ -90,6 +97,8 @@ export const starfallV3 = async (argv: string[]): Promise<number> => {
       'dust-wait': { type: 'string' },
       'prove-lead': { type: 'string' },
       'request-lead': { type: 'string' },
+      games: { type: 'string' },
+      lines: { type: 'string' },
     },
   });
 
@@ -197,6 +206,58 @@ export const starfallV3 = async (argv: string[]): Promise<number> => {
       }
       if (woundDown(view) && view.ended) process.stdout.write('Wound down: nothing is left to do on this deployment.\n');
       return 0;
+    }
+
+    case 'buy': {
+      const network = networkArg(values.network);
+      if (!values.wallet) throw new Error(STARFALL_V3_USAGE);
+      if (values.games !== undefined && values.lines !== undefined) throw new Error('give --games or --lines, not both');
+      const games = values.games === undefined ? undefined : Number(values.games);
+      const record = readStarfallV3Record(network, values.record);
+      const v3 = await loadStarfallV3(starfallV3Out(), { keys: true });
+      const dustMinutes = dustWait(values['dust-wait']);
+      return withSession(network, async (session: Session) => {
+        const wallet = await openServiceWallet(session, walletSeed(values.wallet), dustMinutes);
+        if (!wallet) return RESTART;
+        try {
+          const raw = await starfallV3Providers(session, wallet, v3, record.treasuryAddress, record.networkAddress);
+          const { providers } = freshFees(raw, wallet, session.logger, new DustMeter(undefined));
+          const view = starfallV3ViewOf(v3.G, await readV2Ledger(v3.G, providers.publicDataProvider, record.contractAddress));
+          const now = Date.now() / 1000;
+          const d = drawOnSale(view, now);
+          if (!d) {
+            session.logger.error(`Nothing bought: ${noDrawReason(view, now)}.`);
+            return 1;
+          }
+          const format = (d as { format?: { range: number; moonballs: number } }).format ?? { range: 20, moonballs: 1 };
+          const picked = gamesFor({ games, lines: values.lines }, format);
+          const cost = view.ticketPrice * BigInt(picked.length);
+          const { night } = await walletBalances(wallet);
+          if (night < cost) {
+            session.logger.error(`Nothing bought: ${picked.length} game(s) cost ${Number(cost) / 1e6} tNIGHT, and this wallet holds ${Number(night) / 1e6}.`);
+            return 1;
+          }
+          const me = walletBytes(wallet);
+          const ticket = v3TicketOf(d.id, picked, me);
+          const syndicateSecret = randomBytes(32);
+          const joined = await joinStarfallV3(providers, v3, record.contractAddress, { syndicateSecret });
+          const store = (providers.privateStateProvider as never as { forContract(a: string): { set(id: string, s: unknown): Promise<void> } }).forContract(record.contractAddress);
+          await store.set(STARFALL_V2_PRIVATE_STATE_ID, { syndicateSecret, pendingTickets: [ticket] });
+          session.logger.info(
+            `Buying ${picked.length} game(s) in draw ${d.id} for ${Number(cost) / 1e6} tNIGHT (sales close ${new Date(Number(d.salesClose) * 1000).toISOString()}): ` +
+              picked.map((g) => `${g.numbers.join(' ')}${format.moonballs > 1 ? ` + ${g.moonball}` : ''}`).join('; '),
+          );
+          const started = Date.now();
+          const r = (await joined.callTx.buyTickets(1n, { bytes: me })) as { public?: { txId?: string } };
+          process.stdout.write(
+            `Bought: ${picked.length} game(s) in draw ${d.id} of Starfall v3 at ${record.contractAddress}, in ${Math.round((Date.now() - started) / 1000)} s` +
+              `${r.public?.txId ? `, transaction ${r.public.txId}` : ''}. Prizes are paid to this wallet when the draw settles.\n`,
+          );
+          return 0;
+        } finally {
+          await wallet.stop().catch(() => undefined);
+        }
+      }, proofServerPort(values['proof-server-port']));
     }
 
     default:

@@ -17,6 +17,12 @@
 #   bash preview.sh keeper-stop    stop it (only this keeper)
 #   bash preview.sh keeper-log [n] whether it is running, and the end of its log
 #   bash preview.sh status         the draws, and any request waiting on the network
+#   bash preview.sh player-wallet  a test player's own wallet (made once; prints its address: send it
+#                                  tNIGHT from the Preview wallet, as the line it prints says)
+#   bash preview.sh buy [games]    one ticket in the draw on sale from the player's wallet: [games]
+#                                  QuickPicks (1 by default), or LINES="2,4,8,10,14,16,19; ..." for
+#                                  your own. Not within 30 minutes after a draw time: the keeper's
+#                                  numbers proof then needs most of the proof server's memory
 #
 # Prints no secrets.
 set -euo pipefail
@@ -28,6 +34,7 @@ NETRECORD=/root/nightcast-preview/threshold/preview-stage14.json
 DATA=/root/nightcast-preview/starfall-v3
 PREVIEW_WALLET=/root/nightcast-preview/wallet.secret
 KEEPER_WALLET=$DATA/keeper-wallet.secret
+PLAYER_WALLET=$DATA/player-wallet.secret
 PORT=6305
 EVERY="${EVERY:-10800}"
 OUT="$V3/starfall-v3/deploy/out"
@@ -133,5 +140,32 @@ case "${1:-}" in
   status)
     cd "$V3" && ./lunardraw starfall-v3 status --network preview
     ;;
-  *) sed -n 2,20p "$0"; exit 2 ;;
+  player-wallet)
+    mkdir -p "$DATA" && chmod 700 "$DATA"
+    if [ ! -f "$PLAYER_WALLET" ]; then
+      node -e 'const fs=require("fs");const c=require("crypto");fs.writeFileSync(process.argv[1],JSON.stringify({role:"wallet",seed:c.randomBytes(32).toString("hex")},null,2)+"\n",{mode:0o600,flag:"wx"})' "$PLAYER_WALLET"
+      echo "new player wallet: $PLAYER_WALLET"
+    else
+      echo "the player wallet is there already: $PLAYER_WALLET"
+    fi
+    cd "$V3"
+    addr=$(./lunardraw wallet address --network preview --wallet "$PLAYER_WALLET" | head -1 | grep -oE 'mn_addr_preview1[a-z0-9]+' || true)
+    [ -n "$addr" ] || die "couldn't read the player wallet's address"
+    echo "address: $addr"
+    echo "To fund it (50 tNIGHT: tickets, and DUST for fees): TEAM_OK=1 bash /root/Nightcast-preview/network/threshold/vm/pnet.sh do send:$addr:50"
+    ;;
+  buy)
+    proof_up
+    [ -f "$V3/deployments/starfall-v3-preview.json" ] || die "nothing deployed yet: bash $0 deploy"
+    [ -f "$PLAYER_WALLET" ] || die "no player wallet yet: bash $0 player-wallet (and send it tNIGHT)"
+    m=$(( $(date -u +%s) % 14400 ))
+    [ "$m" -ge 1800 ] || [ "${FORCE:-}" = 1 ] || die "a draw time was $((m / 60)) minutes ago: the keeper's numbers proof needs most of the proof server's memory now. Try again in $(( (1800 - m) / 60 + 1 )) minutes"
+    cd "$V3"
+    if [ -n "${LINES:-}" ]; then
+      ./lunardraw starfall-v3 buy --network preview --wallet "$PLAYER_WALLET" --lines "$LINES" --proof-server-port "$PORT"
+    else
+      ./lunardraw starfall-v3 buy --network preview --wallet "$PLAYER_WALLET" --games "${2:-1}" --proof-server-port "$PORT"
+    fi
+    ;;
+  *) sed -n 2,26p "$0"; exit 2 ;;
 esac
