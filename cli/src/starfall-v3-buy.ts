@@ -9,6 +9,12 @@ import type { StarfallView } from '@lunardraw/keeper';
 import { parseV2Lines } from './starfall-v2-agent.js';
 import { payeeOf, quickPickIn, ticketOf } from './starfall-v2-player.js';
 
+/** DUST, in specks, a purchase waits for: its fee is about 1 DUST, so 2 leaves room. */
+export const V3_BUY_DUST_SPECKS = 2n * 10n ** 15n;
+
+/** DUST in specks, as text ("1.234 DUST"). */
+export const dustText = (specks: bigint) => `${(Number(specks) / 1e15).toLocaleString('en', { maximumFractionDigits: 3 })} DUST`;
+
 /** A purchase must land well before sales close: proving it takes a minute or two, and the clock can lag. */
 export const V3_SALES_MARGIN_SECS = 600;
 

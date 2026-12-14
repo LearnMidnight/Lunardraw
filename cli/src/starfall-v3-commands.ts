@@ -38,7 +38,7 @@ import { statusWriter } from './status-file.js';
 import { freshFees, openServiceWallet, settlementFrom } from './starfall-commands.js';
 import { describeV2 } from './starfall-v2-commands.js';
 import { readV2Ledger, STARFALL_V2_PRIVATE_STATE_ID } from './starfall-v2.js';
-import { drawOnSale, gamesFor, noDrawReason, v3TicketOf } from './starfall-v3-buy.js';
+import { drawOnSale, dustText, gamesFor, noDrawReason, V3_BUY_DUST_SPECKS, v3TicketOf } from './starfall-v3-buy.js';
 import {
   joinStarfallV3,
   loadStarfallV3,
@@ -68,7 +68,8 @@ export const STARFALL_V3_USAGE = `usage: ./lunardraw starfall-v3 <command>
           [--record <file>] [--proof-server-port <port>]
       One ticket in the draw on sale, paid from this wallet, every prize paid back to it: --games
       QuickPicks (1 by default), or your own sets (7 numbers in the draw's range, + a Moonball where
-      the draw has one). Refused when sales close in under 10 minutes.
+      the draw has one). It waits (up to --dust-wait minutes, 20 by default; 0 for as long as it
+      takes) until the wallet has 2 DUST for the fee, then refuses if sales close in under 10 minutes.
 
 The deployment is deployments/starfall-v3-<network>.json (or --record), written by
 starfall-v3/deploy/deploy.mjs. The compiled contracts with their keys (settlement, treasury and
@@ -220,6 +221,25 @@ export const starfallV3 = async (argv: string[]): Promise<number> => {
         const wallet = await openServiceWallet(session, walletSeed(values.wallet), dustMinutes);
         if (!wallet) return RESTART;
         try {
+          // A new wallet makes DUST slowly from its tNIGHT: wait until it can pay a fee, rather than fail.
+          const waitFrom = Date.now();
+          for (let said = -1; ; ) {
+            const b = await walletBalances(wallet);
+            if (b.dust >= V3_BUY_DUST_SPECKS) break;
+            const minutes = Math.floor((Date.now() - waitFrom) / 60_000);
+            if (dustMinutes > 0 && minutes >= dustMinutes) {
+              session.logger.error(
+                `Nothing bought: the wallet has ${dustText(b.dust)} after ${minutes} minutes, and a purchase waits for ${dustText(V3_BUY_DUST_SPECKS)}. ` +
+                  `It keeps making DUST from its ${Number(b.night) / 1e6} tNIGHT${b.nightRegistered === 0 ? ' once its tNIGHT is registered for DUST (none is yet)' : ''}: try again later, or wait longer with --dust-wait <minutes> (0 waits as long as it takes).`,
+              );
+              return 1;
+            }
+            if (minutes !== said) {
+              said = minutes;
+              session.logger.info(`Waiting for DUST to pay the fee: ${dustText(b.dust)} of ${dustText(V3_BUY_DUST_SPECKS)} (made from the wallet's ${Number(b.night) / 1e6} tNIGHT)${minutes > 0 ? `, ${minutes} min so far` : ''}`);
+            }
+            await new Promise((r) => setTimeout(r, 20_000));
+          }
           const raw = await starfallV3Providers(session, wallet, v3, record.treasuryAddress, record.networkAddress);
           const { providers } = freshFees(raw, wallet, session.logger, new DustMeter(undefined));
           const view = starfallV3ViewOf(v3.G, await readV2Ledger(v3.G, providers.publicDataProvider, record.contractAddress));
