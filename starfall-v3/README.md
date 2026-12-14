@@ -31,3 +31,13 @@ bash /root/Lunardraw-v3/starfall-v3/deploy/preview.sh deploy         # a rehears
 bash /root/Lunardraw-v3/starfall-v3/deploy/preview.sh keeper-start   # a draw every 3 hours
 bash /root/Lunardraw-v3/starfall-v3/deploy/preview.sh status
 ```
+
+A test ticket, from a player wallet of its own (prizes come back to it when the draw settles):
+
+```
+bash /root/Lunardraw-v3/starfall-v3/deploy/preview.sh player-wallet  # once; it prints the line to fund it from the Preview wallet
+bash /root/Lunardraw-v3/starfall-v3/deploy/preview.sh buy 2          # 2 QuickPick games in the draw on sale
+LINES="2,4,8,10,14,16,19" bash /root/Lunardraw-v3/starfall-v3/deploy/preview.sh buy   # your own game(s), ";" between them
+```
+
+Or from anywhere with the built CLI: `./lunardraw starfall-v3 buy --network preview --wallet <file> [--games 1-12 | --lines "..."]`. A purchase is refused when sales close in under 10 minutes, and `preview.sh buy` waits out the 30 minutes after each draw time, when the keeper's numbers proof needs most of the proof server's memory.
