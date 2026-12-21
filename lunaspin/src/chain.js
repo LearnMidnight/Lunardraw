@@ -24,6 +24,13 @@
 //     published Nightcast deployment (both pinned below, from Nightcast's
 //     deployments/preprod.json).
 //
+// Two kinds of Nightcast contract are read: v1 (an elliptic-curve VRF; a request
+// has 14 fields and its oracle key is a curve point) and Nightcast PQ, the
+// single-operator post-quantum oracle (Nightcast network/pq-oracle; 11 fields,
+// its oracle key a SHA-256 commitment to the oracle's secret, its answer
+// SHA-256 keyed by that secret, which the network checked a proof of). The
+// request id is built the same way for both.
+//
 // What it does not show: that the node or indexer told the truth about the
 // chain (ask another one, or run `./nightcast check`), or who runs the oracle.
 
@@ -40,6 +47,14 @@ export const DEPLOYMENTS = {
     // Midnight's own public node for this network: no key, answers browsers.
     node: 'https://rpc.preprod.midnight.network',
     indexer: 'https://midnight-preprod.blockfrost.io/api/v0',
+  },
+  // Nightcast PQ on Preview, for testing (Nightcast network/pq-oracle, record of 21 Dec 2026).
+  'preview-pq': {
+    kind: 'pq',
+    contract: 'e975193aeb0a29fbfbd0f8126f34f7638bb74b3938a80dc69f889eec1c73b0c1',
+    oracleKey: 'babcd696171594b44fe8dd2495ffaf0f8c4184c6df5b816da5868a5cfa90edff',
+    node: '',
+    indexer: '',
   },
 };
 
@@ -183,8 +198,10 @@ export async function fetchState(endpoint, contract, options) {
 
 // ---------------------------------------------------------------- the request on chain
 
-// The Request struct's fields, in the order the contract stores them (contract/src/nightcast.compact, v1).
+// The Request struct's fields, in the order the contract stores them: v1 (contract/src/nightcast.compact)
+// and Nightcast PQ (network/pq-oracle/src/nightcast-pq.compact, whose own check confirms this layout).
 const FIELDS = 14;
+const PQ_FIELDS = 11;
 
 /** The contract's `requests` map (ledger field 0: `requests: Map<Bytes<32>, Request>`). */
 function requestsOf(stateHex) {
@@ -204,9 +221,24 @@ export function readRequest(stateHex, requestId) {
   const cell = requestsOf(stateHex).get({ value: [fromHex(requestId)], alignment: [{ tag: 'atom', value: { tag: 'bytes', length: 32 } }] });
   if (!cell) return null;
   const a = cell.asCell().value;
-  if (a.length !== FIELDS) throw new Error('This is not a Nightcast v1 request (' + a.length + ' fields).');
   const status = Number(leBig(a[0]));
+  if (a.length === PQ_FIELDS) {
+    // status, requester, tag, oracleKey (Bytes<32>), deadline, output, fee, collateral, refundTo, payout, term
+    return {
+      kind: 'pq',
+      status: STATUS[status] || 'unknown',
+      requester: toHex(widen(a[1], 32)),
+      tag: toHex(widen(a[2], 32)),
+      oracleKey: toHex(widen(a[3], 32)),
+      deadline: Number(leBig(a[4])),
+      output: toHex(widen(a[5], 32)),
+      fee: leBig(a[6]).toString(),
+      collateral: leBig(a[7]).toString(),
+    };
+  }
+  if (a.length !== FIELDS) throw new Error('This is not a Nightcast request (' + a.length + ' fields).');
   return {
+    kind: 'v1',
     status: STATUS[status] || 'unknown',
     requester: toHex(widen(a[1], 32)),
     tag: toHex(widen(a[2], 32)),
@@ -216,6 +248,12 @@ export function readRequest(stateHex, requestId) {
     fee: leBig(a[9]).toString(),
     collateral: leBig(a[10]).toString(),
   };
+}
+
+/** A request's oracle key against a deployment's: a SHA-256 commitment (PQ, hex) or a curve point (v1, x and y). */
+function sameKey(onChain, published) {
+  if (typeof published === 'string') return typeof onChain === 'string' && onChain === published.toLowerCase();
+  return typeof onChain === 'object' && onChain !== null && onChain.x === published.x && onChain.y === published.y;
 }
 
 /**
@@ -234,7 +272,7 @@ export async function checkSpin(stateHex, spin, deployment) {
     fulfilled: request.status === 'fulfilled',
     output: request.output === String(spin.output || '').toLowerCase() && !/^0+$/.test(request.output),
     tag: request.tag === toHex(pad32(spin.tag)),
-    oracleKey: request.oracleKey.x === deployment.oracleKey.x && request.oracleKey.y === deployment.oracleKey.y,
+    oracleKey: sameKey(request.oracleKey, deployment.oracleKey),
   };
   const ok = checks.id && checks.fulfilled && checks.output && checks.tag && checks.oracleKey;
   return { ok, found: true, checks, request, status: request.status };

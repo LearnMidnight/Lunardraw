@@ -10,7 +10,7 @@
     ".": "./src/core.js"
   },
   "scripts": {
-    "test": "node --test test/core.test.mjs test/chain.test.mjs",
+    "test": "node --test test/core.test.mjs test/chain.test.mjs test/chain-pq.test.mjs",
     "vectors": "node test/make-vectors.mjs",
     "build": "esbuild src/browser.js --bundle --minify --format=iife --global-name=LunaSpinCore --target=es2020 --outfile=dist/lunaspin-core.js --legal-comments=eof && npm run build:chain",
     "test:php": "php test/php-vectors.php",
