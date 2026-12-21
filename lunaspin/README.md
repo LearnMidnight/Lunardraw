@@ -40,6 +40,8 @@ A request is stored as 14 values in the order of the contract's `Request` struct
 
 `test/fixtures/preprod-state.json` is a real copy of the contract's state on Preprod (11 Nov 2026) with one real spin in it; `test/chain.test.mjs` checks that spin passes, and that a different output, seed, request, oracle key or contract fails.
 
+It reads both kinds of Nightcast contract. **v1** (an elliptic-curve VRF): a request has 14 fields and its oracle key is a curve point. **Nightcast PQ**, the single-operator post-quantum oracle (Nightcast `network/pq-oracle`): a request has 11 fields (status, requester, tag, oracle key, deadline, output, fee, collateral, refund address, payout, term), its oracle key is a SHA-256 commitment to the oracle's secret, and the network checked a proof that the output is SHA-256 keyed by that secret over the request id. The request id is built the same way for both. A deployment with a hex `oracleKey` (`kind: 'pq'`, such as `preview-pq`) is checked as PQ. `test/chain-pq.test.mjs` checks the PQ reading against a state built with the same runtime in the PQ contract's layout (requests at `[0][0]`), which Nightcast's own pq-oracle check confirms against the compiled contract. The theme picks the deployment with the page's `data-chain-net`.
+
 What it doesn't show: that the node or indexer told the truth about the chain (ask another one, or run `./nightcast check`), or who runs the oracle.
 
 ## Checks
