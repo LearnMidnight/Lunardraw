@@ -102,6 +102,14 @@ test('a request that is not there is reported missing', async () => {
   assert.deepEqual({ ok: r.ok, found: r.found, status: r.status }, { ok: false, found: false, status: 'missing' });
 });
 
+test('the Preprod PQ deployment is listed with a hex key, so it is checked as PQ', () => {
+  const d = DEPLOYMENTS['preprod-pq'];
+  assert.equal(d.kind, 'pq');
+  assert.match(d.contract, /^[0-9a-f]{64}$/);
+  assert.match(d.oracleKey, /^[0-9a-f]{64}$/);
+  assert.notEqual(d.contract, dep.contract);
+});
+
 test('a cell of any other size is refused, not misread', () => {
   const odd = rt.StateValue.newCell({ value: [new Uint8Array([1]), new Uint8Array([2])], alignment: [{ tag: 'atom', value: { tag: 'bytes', length: 1 } }, { tag: 'atom', value: { tag: 'bytes', length: 1 } }] });
   assert.throws(() => readRequest(stateWith([[requestId, odd]]), requestId), /not a Nightcast request \(2 fields\)/);
