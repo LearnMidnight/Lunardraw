@@ -48,6 +48,15 @@ export const DEPLOYMENTS = {
     node: 'https://rpc.preprod.midnight.network',
     indexer: 'https://midnight-preprod.blockfrost.io/api/v0',
   },
+  // Nightcast PQ on Preprod: LunaSpin's post-quantum oracle (deployed and locked 21 Dec 2026; its first
+  // request through the request service passed every check that evening).
+  'preprod-pq': {
+    kind: 'pq',
+    contract: '7dc492d3de0c9c573d1753fdeadc40e87e98f391e08d2e0f26efbaa53739f712',
+    oracleKey: '0e63be4bd49d9df28fbd2e7b0a807bcc236c47bc705b116560b3003731ce7b9f',
+    node: '',
+    indexer: '',
+  },
   // Nightcast PQ on Preview, for testing (Nightcast network/pq-oracle, record of 21 Dec 2026).
   'preview-pq': {
     kind: 'pq',
